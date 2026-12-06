@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "wrds": {
+      "command": "python3",
+      "args": ["-m", "wrds_mcp.server"],
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}/mcp/wrds-mcp",
+        "WRDS_USERNAME": "${env:WRDS_USERNAME}",
+        "WRDS_PASSWORD": "${env:WRDS_PASSWORD}",
+        "WRDS_TUNNEL_PORT": "49600"
+      }
+    }
+  }
+}

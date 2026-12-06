@@ -1,0 +1,40 @@
+{
+  "_comment": "Antigravity Workspace Configuration Reference. Official documentation: https://antigravity.google/docs/",
+  "_documentation": {
+    "hooks": "https://antigravity.google/docs/hooks",
+    "skills": "https://antigravity.google/docs/skills",
+    "rules": "https://antigravity.google/docs/rules-workflows",
+    "agentSettings": "https://antigravity.google/docs/agent-settings/",
+    "cliSettings": "https://antigravity.google/docs/cli/settings/"
+  },
+  "permissions": {
+    "defaultMode": "default",
+    "allow": [
+      "view_file",
+      "write_to_file",
+      "replace_file_content",
+      "multi_replace_file_content",
+      "run_command",
+      "list_dir",
+      "grep_search",
+      "find_by_name",
+      "read_url_content",
+      "read_browser_page",
+      "search_web",
+      "invoke_subagent",
+      "define_subagent",
+      "manage_subagents",
+      "send_message",
+      "schedule",
+      "ask_question",
+      "generate_image",
+      "manage_task"
+    ],
+    "deny": []
+  },
+  "plansDirectory": "quality_reports/plans",
+  "statusLine": {
+    "type": "command",
+    "command": "bash \"$ANTIGRAVITY_PROJECT_DIR\"/.agents/scripts/statusline.sh"
+  }
+}

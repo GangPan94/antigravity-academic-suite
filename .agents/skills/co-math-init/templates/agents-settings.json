@@ -1,0 +1,84 @@
+{
+  "_comment": "Per-project Antigravity settings for the AI co-mathematician system. The hooks below enforce the discipline: paper.tex edits cannot introduce un-justified theorems or hand-waving (in strict mode), and a workstream cannot be marked complete without an explicit reviewer approval file.",
+  "permissions": {
+    "allow": [
+      "view_file",
+      "create_file",
+      "edit_file",
+      "replace_file_content",
+      "multi_replace_file_content",
+      "write_to_file",
+      "run_command",
+      "list_dir",
+      "grep_search",
+      "start_subagent",
+      "invoke_subagent"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit|create_file|edit_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$ANTIGRAVITY_PROJECT_DIR\"/.agents/hooks/paper-tex-guard.py"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit|create_file|edit_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$ANTIGRAVITY_PROJECT_DIR\"/.agents/hooks/workstream-complete-guard.py"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$ANTIGRAVITY_PROJECT_DIR\"/.agents/hooks/blocked-workstreams-notice.py"
+          }
+        ]
+      }
+    ],
+    "pre_tool_call": [
+      {
+        "matcher": "Write|Edit|MultiEdit|create_file|edit_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$ANTIGRAVITY_PROJECT_DIR\"/.agents/hooks/paper-tex-guard.py"
+          }
+        ]
+      }
+    ],
+    "post_tool_call": [
+      {
+        "matcher": "Write|Edit|MultiEdit|create_file|edit_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$ANTIGRAVITY_PROJECT_DIR\"/.agents/hooks/workstream-complete-guard.py"
+          }
+        ]
+      }
+    ],
+    "on_session_end": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$ANTIGRAVITY_PROJECT_DIR\"/.agents/hooks/blocked-workstreams-notice.py"
+          }
+        ]
+      }
+    ]
+  }
+}

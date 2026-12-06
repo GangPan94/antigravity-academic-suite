@@ -1,0 +1,37 @@
+cff-version: 1.2.0
+message: "If this template contributed to your research workflow, please cite it as below."
+title: "antigravity-academic-suite: An Academic Multi-Agent Research Workflow Suite for Google Antigravity"
+type: software
+authors:
+  - family-names: "Pan"
+    given-names: "Gang (Ernest)"
+repository-code: "https://github.com/GangPan94/antigravity-academic-suite"
+url: "https://gangpan94.github.io/antigravity-guide/"
+license: MIT
+version: 1.0.0
+date-released: 2026-12-06
+keywords:
+  - google-antigravity
+  - economics
+  - econometrics
+  - reproducible-research
+  - causal-inference
+  - difference-in-differences
+  - academic-writing
+  - research-workflow
+abstract: >-
+  A ready-to-fork Google Antigravity template for academic research — slides,
+  papers, data analysis, Monte Carlo simulation studies, and theoretical
+  proofs. Verification-gated by design: fan-out review fleets with
+  hallucination gates, numeric-claim reproducibility audits against code, an
+  enforcing pre-commit quality gate, SEC EDGAR / WRDS integrations, and
+  co-mathematician workflows.
+references:
+  - type: software
+    title: "Claude Code My Workflow: a verification-gated research template for economists"
+    authors:
+      - family-names: "Sant'Anna"
+        given-names: "Pedro H. C."
+        website: "https://psantanna.com"
+    repository-code: "https://github.com/pedrohcgs/claude-code-my-workflow"
+    license: MIT

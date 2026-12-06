@@ -1,0 +1,141 @@
+{
+  "git-guardrails": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command|write_to_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 hooks/git-guardrails.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "root-of-trust-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 hooks/root-of-trust-guard.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "issue-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 hooks/issue-guard.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "paper-tex-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "write_to_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 hooks/paper-tex-guard.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "workstream-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "write_to_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 hooks/workstream-complete-guard.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "session-startup": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 hooks/session-handoff.py",
+        "timeout": 5
+      },
+      {
+        "type": "command",
+        "command": "python3 hooks/open-issues.py",
+        "timeout": 5
+      }
+    ]
+  },
+  "context-monitor": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 hooks/context-monitor.py",
+        "timeout": 5
+      }
+    ]
+  },
+  "context-restore": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 hooks/post-compact-restore.py",
+        "timeout": 5
+      }
+    ]
+  },
+  "claim-reconcile": {
+    "PostToolUse": [
+      {
+        "matcher": "write_to_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 hooks/claim-reconcile.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "session-logger": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 hooks/log-reminder.py",
+        "timeout": 10
+      },
+      {
+        "type": "command",
+        "command": "python3 hooks/blocked-workstreams-notice.py",
+        "timeout": 5
+      }
+    ]
+  },
+  "skill-usage-tracker": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 hooks/skill-usage-tracker.py",
+        "timeout": 5
+      }
+    ]
+  }
+}
