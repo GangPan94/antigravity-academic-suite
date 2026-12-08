@@ -86,8 +86,8 @@ echo ""
 
 echo -e "${BOLD}Git configuration:${RESET}"
 if command -v git >/dev/null 2>&1; then
-    git_name=$(git config user.name 2>/dev/null || true)
-    git_email=$(git config user.email 2>/dev/null || true)
+    git_name=$(git -C "$(dirname "$0")/.." config user.name 2>/dev/null || true)
+    git_email=$(git -C "$(dirname "$0")/.." config user.email 2>/dev/null || true)
     if [ -n "$git_name" ] && [ -n "$git_email" ]; then
         echo -e "  ${GREEN}✓${RESET} git user: $git_name <$git_email>"
         pass=$((pass + 1))
@@ -106,13 +106,13 @@ echo ""
 echo -e "${BOLD}Antigravity hooks:${RESET}"
 hook_dir="$(dirname "$0")/../.agents/hooks"
 if [ -d "$hook_dir" ]; then
-    non_exec=$(find "$hook_dir" -maxdepth 1 \( -name "*.py" -o -name "*.sh" \) ! -perm -u+x 2>/dev/null | wc -l | tr -d ' ')
+    non_exec=$(find "$hook_dir" -maxdepth 1 -name "*.sh" ! -perm -u+x 2>/dev/null | wc -l | tr -d ' ')
     if [ "$non_exec" -eq 0 ]; then
         echo -e "  ${GREEN}✓${RESET} All hook scripts are executable"
         pass=$((pass + 1))
     else
         echo -e "  ${YELLOW}⚠${RESET} $non_exec hook script(s) not executable"
-        echo -e "    Fix: chmod +x .agents/hooks/*.py .agents/hooks/*.sh"
+        echo -e "    Fix: chmod +x .agents/hooks/*.sh"
         warn=$((warn + 1))
     fi
 else
@@ -133,8 +133,16 @@ if [ -f "$pchook" ]; then
         warn=$((warn + 1))
     fi
     if command -v git >/dev/null 2>&1; then
-        if [ "$(git config core.hooksPath 2>/dev/null || true)" = ".githooks" ]; then
-            echo -e "  ${GREEN}✓${RESET} core.hooksPath → .githooks (gate active on every commit)"
+        vs_top="$(git -C "$(dirname "$0")/.." rev-parse --show-toplevel 2>/dev/null || true)"
+        vs_hp="$(git -C "${vs_top:-.}" config --path --get core.hooksPath 2>/dev/null || true)"
+        case "$vs_hp" in
+            "")            vs_hp_abs="" ;;
+            /*|[A-Za-z]:*) vs_hp_abs="$(cd "$vs_hp" 2>/dev/null && pwd -P)" ;;
+            *)             vs_hp_abs="$(cd "$vs_top/$vs_hp" 2>/dev/null && pwd -P)" ;;
+        esac
+        vs_want="$(cd "$vs_top/.githooks" 2>/dev/null && pwd -P)"
+        if [ -n "$vs_top" ] && [ -n "$vs_hp_abs" ] && [ "$vs_hp_abs" = "$vs_want" ]; then
+            echo -e "  ${GREEN}✓${RESET} core.hooksPath → $vs_hp (gate active on every commit)"
         else
             echo -e "  ${YELLOW}⚠${RESET} pre-commit gate not activated — run ./scripts/install-hooks.sh"
             warn=$((warn + 1))

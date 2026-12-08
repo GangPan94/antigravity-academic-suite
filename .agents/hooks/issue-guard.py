@@ -1,12 +1,26 @@
 #!/usr/bin/env python3
 """
-Issue Guard Hook (PreToolUse, run_command)
+Issue Guard Hook (PreToolUse, run_command / Bash)
 
 Every new GitHub issue has to pass a duplicate check first. The check lives in
 scripts/file-issue.py, which searches open and closed issues several ways and
 creates the issue only when no candidate is left unreviewed. This guard makes
 that the only route Antigravity takes: it denies a command that would create an
 issue directly and names the script instead.
+
+Denied (each as a simple command, anywhere in a compound line, a $(...), or
+after a shell control word — if/then/else, while/until/do, for, { }, !):
+  - gh issue create / gh issue new        (global -R/--repo flags allowed anywhere)
+  - gh api ... repos/<o>/<r>/issues       with POST (explicit -X/--method, or
+                                          implied by -f/-F/--field/--raw-field/--input)
+  - gh api graphql ... createIssue        in the command, or in a query file it
+                                          reads (--input FILE, -F key=@FILE); a
+                                          file that cannot be read, or stdin (@-),
+                                          is denied because it cannot be checked
+
+Allowed and silent: everything else, including gh issue list/view/comment/close/
+reopen/edit, and python3 scripts/file-issue.py (its own `gh issue create` runs
+as a child process, which hooks never see).
 
 Decision protocol (Antigravity PreToolUse):
   exit 0 + JSON {"decision": "deny", "reason": "..."} on stdout.
@@ -19,7 +33,6 @@ import os
 import re
 import shlex
 import sys
-from pathlib import Path
 
 REASON = (
     "Blocked: a new GitHub issue must pass the duplicate check first. Write the body to a "
@@ -78,30 +91,83 @@ def strip_heredocs(command: str) -> str:
             in_s = not in_s
         elif c == '"' and not in_s:
             in_d = not in_d
-        elif c == "#" and not in_s and not in_d:
-            prev = command[i - 1] if i > 0 else " "
-            if prev in " \t\n;|&()":
+        elif not in_s and not in_d:
+            if c == "#" and (i == 0 or command[i - 1] in " \t\n;&|()"):
                 in_comment = True
                 i += 1
                 continue
-        elif c == "<" and not in_s and not in_d:
-            m = HEREDOC_AT.match(command, i)
-            if m:
-                pending.append(m.group(2))
-                i = m.end()
-                continue
+            if command.startswith("<<", i) and not command.startswith("<<<", i) \
+                    and (i == 0 or command[i - 1] != "<"):
+                m = HEREDOC_AT.match(command, i)
+                if m:
+                    pending.append(m.group(2))
+                    out.append(m.group(0))
+                    i = m.end()
+                    continue
         out.append(c)
         i += 1
     return "".join(out)
 
 
-def substitutions(command: str) -> list[str]:
-    """Extract bodies of $(...) and `...` command substitutions."""
-    found: list[str] = []
-    i, n = 0, len(command)
-    in_s = in_d = False
+def graphql_files_create(args: list[str], cwd: str) -> bool:
+    """True when a query file the command reads holds createIssue — or cannot be read."""
+    paths = []
+    for i, a in enumerate(args):
+        if a == "--input" and i + 1 < len(args):
+            paths.append(args[i + 1])
+        elif a.startswith("--input="):
+            paths.append(a.split("=", 1)[1])
+        elif a in GQL_FILE_FLAGS and i + 1 < len(args) and "=@" in args[i + 1]:
+            paths.append(args[i + 1].split("=@", 1)[1])
+        elif a.startswith("-F") and not a.startswith("--") and "=@" in a[2:]:
+            paths.append(a[2:].split("=@", 1)[1])
+        elif a.startswith("--field=") and "=@" in a[len("--field="):]:
+            paths.append(a[len("--field="):].split("=@", 1)[1])
+    for p in paths:
+        if p == "-":
+            return True
+        full = os.path.join(cwd, os.path.expanduser(p))
+        try:
+            with open(full, encoding="utf-8", errors="replace") as f:
+                if "createIssue" in f.read(MAX_QUERY_FILE):
+                    return True
+        except OSError:
+            return True
+    return False
+
+
+def deny(reason: str) -> None:
+    json.dump({
+        "decision": "deny",
+        "reason": reason,
+    }, sys.stdout)
+
+
+def simple_commands(command: str) -> list[list[str]]:
+    """Split a shell line into the word lists of its simple commands."""
+    text = command.replace("$(", " ( ").replace("`", " ; ")
+    lex = shlex.shlex(text, posix=True, punctuation_chars=";&|()\n")
+    lex.whitespace = " \t\r"
+    lex.whitespace_split = True
+    segments, cur = [], []
+    for tok in lex:
+        if tok in SEPARATORS or set(tok) <= set(";&|()\n"):
+            if cur:
+                segments.append(cur)
+            cur = []
+        else:
+            cur.append(tok)
+    if cur:
+        segments.append(cur)
+    return segments
+
+
+def substitutions(text: str) -> list[str]:
+    """Bodies of $(...) and `...` the shell would run — including inside double quotes."""
+    out: list[str] = []
+    i, n, in_s, in_d = 0, len(text), False, False
     while i < n:
-        c = command[i]
+        c = text[i]
         if c == "\\" and not in_s:
             i += 2
             continue
@@ -109,180 +175,72 @@ def substitutions(command: str) -> list[str]:
             in_s = not in_s
         elif c == '"' and not in_s:
             in_d = not in_d
-        elif not in_s and command.startswith("$(", i):
+        elif not in_s and text.startswith("$((", i):
+            i += 3
+            continue
+        elif not in_s and text.startswith("$(", i):
             depth, j = 1, i + 2
-            s = d = False
-            while j < n and depth > 0:
-                ch = command[j]
-                if ch == "\\" and not s:
-                    j += 2
-                    continue
-                if ch == "'" and not d:
-                    s = not s
-                elif ch == '"' and not s:
-                    d = not d
-                elif not s and not d:
-                    if ch == "(":
-                        depth += 1
-                    elif ch == ")":
-                        depth -= 1
+            while j < n and depth:
+                depth += {"(": 1, ")": -1}.get(text[j], 0)
                 j += 1
-            inner = command[i + 2:j - 1]
-            found.append(inner)
-            found.extend(substitutions(inner))
+            body = text[i + 2:j - 1]
+            out += [body, *substitutions(body)]
             i = j
             continue
         elif not in_s and c == "`":
-            j = i + 1
-            while j < n:
-                if command[j] == "\\":
-                    j += 2
-                    continue
-                if command[j] == "`":
-                    break
-                j += 1
-            inner = command[i + 1:j]
-            found.append(inner)
-            found.extend(substitutions(inner))
+            j = text.find("`", i + 1)
+            if j < 0:
+                break
+            out.append(text[i + 1:j])
             i = j + 1
             continue
         i += 1
-    return found
-
-
-def simple_commands(text: str) -> list[list[str]]:
-    """Split shell text into simple commands (lists of words)."""
-    cleaned_lines = []
-    for line in text.splitlines():
-        s = line.lstrip()
-        if not s.startswith("#"):
-            cleaned_lines.append(line)
-    text = "\n".join(cleaned_lines)
-    lex = shlex.shlex(text, posix=True, punctuation_chars=";&|()")
-    lex.whitespace_split = False
-    tokens = list(lex)
-    segments: list[list[str]] = []
-    cur: list[str] = []
-    i = 0
-    while i < len(tokens):
-        t = tokens[i]
-        if t in SEPARATORS or set(t) <= set(";&|()"):
-            if cur:
-                segments.append(cur)
-                cur = []
-            i += 1
-            continue
-        if not cur and t == "for" and i + 2 < len(tokens) and tokens[i + 2] == "in":
-            i += 3
-            while i < len(tokens) and tokens[i] not in SEPARATORS and not (set(tokens[i]) <= set(";&|()")):
-                i += 1
-            continue
-        if not cur and len(tokens) > i + 1 and tokens[i + 1] == "()":
-            i += 2
-            continue
-        cur.append(t)
-        i += 1
-    if cur:
-        segments.append(cur)
-    return segments
+    return out
 
 
 def strip_prefix(words: list[str]) -> list[str]:
-    """Strip shell reserved words, env assignments, and wrapper commands."""
+    """Drop leading reserved words, VAR=value assignments and wrappers (env, ...)."""
     i = 0
     while i < len(words):
         w = words[i]
         if w in RESERVED or ASSIGNMENT.match(w):
             i += 1
-            continue
-        if os.path.basename(w) in WRAPPERS:
+        elif w == "function":
+            i += 2
+        elif w in WRAPPERS:
             i += 1
-            while i < len(words):
-                opt = words[i]
-                if opt == "--":
-                    i += 1
-                    break
-                if ASSIGNMENT.match(opt):
-                    i += 1
-                    continue
-                if opt in WRAPPER_VALUE_OPTS:
-                    i += 2
-                    continue
-                if opt.startswith("-"):
-                    i += 1
-                    continue
-                break
-            continue
-        break
+            while i < len(words) and words[i].startswith("-"):
+                i += 2 if words[i] in WRAPPER_VALUE_OPTS else 1
+        else:
+            break
     return words[i:]
 
 
 def gh_positionals(args: list[str]) -> list[str]:
-    """Return positional arguments to `gh`, skipping global value-taking flags."""
-    pos: list[str] = []
-    i = 0
+    """gh's non-flag words, skipping the values of flags that take one."""
+    out, i = [], 0
     while i < len(args):
         a = args[i]
         if a in GH_VALUE_FLAGS:
             i += 2
             continue
-        if any(a.startswith(f + "=") for f in GH_VALUE_FLAGS):
+        if a.startswith("-"):
             i += 1
             continue
-        if not a.startswith("-"):
-            pos.append(a)
+        out.append(a)
         i += 1
-    return pos
+    return out
 
 
-def file_mentions_create(path: str, cwd: str) -> bool:
-    if path == "-":
-        return True
-    p = Path(path) if os.path.isabs(path) else Path(cwd) / path
-    try:
-        if p.stat().st_size > MAX_QUERY_FILE:
-            return True
-        return "createIssue" in p.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return True
-
-
-def graphql_files_create(args: list[str], cwd: str) -> bool:
-    i = 0
-    while i < len(args):
-        a = args[i]
-        if a == "--input" and i + 1 < len(args):
-            if file_mentions_create(args[i + 1], cwd):
-                return True
-            i += 2
-            continue
-        if a.startswith("--input="):
-            if file_mentions_create(a.split("=", 1)[1], cwd):
-                return True
-            i += 1
-            continue
-        val = None
-        if a in GQL_FILE_FLAGS and i + 1 < len(args):
-            val = args[i + 1]
-            i += 2
-        elif any(a.startswith(f + "=") for f in GQL_FILE_FLAGS if f.startswith("--")):
-            val = a.split("=", 1)[1]
-            i += 1
-        elif a.startswith("-F") and len(a) > 2:
-            val = a[2:]
-            i += 1
-        else:
-            i += 1
-            continue
-        if val and "=@" in val:
-            if file_mentions_create(val.split("=@", 1)[1], cwd):
-                return True
-    return False
+def prog(word: str) -> str:
+    """The program a command word names: basename on either separator, lower-cased, `.exe` stripped."""
+    b = re.split(r"[\\/]", word)[-1].lower()
+    return b[:-4] if b.endswith(".exe") else b
 
 
 def creates_issue(words: list[str], cwd: str) -> bool:
     words = strip_prefix(words)
-    if not words or os.path.basename(words[0]) != "gh":
+    if not words or prog(words[0]) != "gh":
         return False
     args = words[1:]
     pos = gh_positionals(args)
@@ -308,16 +266,9 @@ def creates_issue(words: list[str], cwd: str) -> bool:
     return False
 
 
-def deny(reason: str) -> None:
-    json.dump({
-        "decision": "deny",
-        "reason": reason,
-    }, sys.stdout)
-
-
 def main() -> int:
     try:
-        data = json.load(sys.stdin)
+        data = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
     except (json.JSONDecodeError, EOFError, ValueError):
         return 0
     if not isinstance(data, dict):
@@ -329,10 +280,9 @@ def main() -> int:
         return 0
 
     ti = tool_call.get("args") or data.get("tool_input") or {}
-    command = ti.get("CommandLine") or ti.get("command") or ""
-    if "gh" not in command:
+    command = (ti.get("CommandLine") or ti.get("command") or "").replace("\r", "")
+    if "gh" not in command.lower():
         return 0
-
     try:
         text = strip_heredocs(command)
         segments = [seg for t in [text, *substitutions(text)] for seg in simple_commands(t)]
@@ -340,7 +290,12 @@ def main() -> int:
         return 0
 
     workspace_paths = data.get("workspacePaths") or []
-    cwd = ti.get("Cwd") or (workspace_paths[0] if workspace_paths else None) or data.get("cwd") or os.getcwd()
+    cwd = (
+        ti.get("Cwd")
+        or (workspace_paths[0] if workspace_paths else "")
+        or data.get("cwd")
+        or os.getcwd()
+    )
     if any(creates_issue(seg, cwd) for seg in segments):
         deny(REASON)
     return 0

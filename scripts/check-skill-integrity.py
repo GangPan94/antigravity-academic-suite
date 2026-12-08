@@ -34,10 +34,14 @@ and #92 where bots caught parity drift the audit agents missed.
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 from typing import Iterable
+from urllib.parse import unquote
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -59,6 +63,8 @@ FM_RE = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
 def parse_frontmatter(text: str) -> tuple[dict, str]:
     """Return (frontmatter_dict, body). Minimal YAML — we don't need full
     YAML, just `allowed-tools: [...]`, `argument-hint: "..."`, `paths:`."""
+    if text.startswith("\ufeff"):
+        text = text[1:]
     m = FM_RE.match(text)
     if not m:
         return {}, text
@@ -259,6 +265,23 @@ def check_flag_parity() -> list[tuple[str, str, str]]:
 # ---- Check 3: Internal markdown anchor resolution ---------------------------
 
 ANCHOR_LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)]+#[^)]+)\)")
+DEST_RE = re.compile(r"""^\s*(?:<([^<>\n]*)>|(\S+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*$""")
+
+
+def _tracked() -> set[str] | None:
+    try:
+        r = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z"],
+                           capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if r.returncode != 0:
+        return None
+    return {unicodedata.normalize("NFC", f)
+            for f in r.stdout.decode("utf-8", "surrogateescape").split("\0") if f} or None
+
+
+def _rel(p: str | Path) -> str:
+    return unicodedata.normalize("NFC", os.path.relpath(p, REPO).replace(os.sep, "/"))
 
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)(?:\s*\{#([^}]+)\})?\s*$", re.MULTILINE)
 
@@ -274,7 +297,7 @@ def anchorize(title: str) -> str:
 
 def collect_anchors(md: Path) -> set[str]:
     try:
-        text = md.read_text(encoding="utf-8")
+        text = md.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeError):
         return set()
     anchors: set[str] = set()
@@ -320,9 +343,13 @@ def check_anchor_resolution() -> list[tuple[str, str, str]]:
             mds.append(root)
         elif root.is_dir():
             mds.extend(root.rglob("*.md"))
+    tracked = _tracked()
+    if tracked is not None:
+        mds = [md for md in mds if _rel(md) in tracked]
+    folded = {t.lower(): t for t in tracked or ()}
     for md in sorted(mds):
         try:
-            raw = md.read_text(encoding="utf-8")
+            raw = md.read_text(encoding="utf-8-sig")
         except (OSError, UnicodeError) as e:
             findings.append((
                 "P2",
@@ -337,19 +364,31 @@ def check_anchor_resolution() -> list[tuple[str, str, str]]:
             target = m.group(2)
             if target.startswith("http") or target.startswith("#"):
                 continue
-            path_part, _, anchor = target.partition("#")
+            dm = DEST_RE.match(target)
+            dest = (dm.group(1) if dm.group(1) is not None else dm.group(2)) if dm else target
+            path_part, _, anchor = dest.partition("#")
+            path_part, anchor = unquote(path_part), unquote(anchor)
             if not anchor:
                 continue
-            target_path = (md.parent / path_part).resolve()
+            target_path = Path(os.path.normpath(md.parent / path_part))
             try:
-                target_path.relative_to(REPO)
+                rel = _rel(target_path)
             except ValueError:
                 continue
-            if not target_path.exists() or not target_path.is_file():
+            if rel == ".." or rel.startswith("../"):
+                continue
+            present = (rel in tracked) if tracked is not None else target_path.is_file()
+            if not present:
+                why = "does not exist"
+                if tracked is not None:
+                    if rel.lower() in folded:
+                        why = f"differs in letter case from the tracked {folded[rel.lower()]}"
+                    elif target_path.exists():
+                        why = "is not tracked by git (git add it; a clone and GitHub do not have it)"
                 findings.append((
                     "P1",
                     md.relative_to(REPO).as_posix(),
-                    f"link target {path_part!r} does not exist",
+                    f"link target {path_part!r} {why}",
                 ))
                 continue
             anchors = collect_anchors(target_path)
@@ -465,4 +504,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    try:
+        sys.stdout.reconfigure(errors="replace")
+    except (AttributeError, ValueError):
+        pass
     sys.exit(main())

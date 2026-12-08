@@ -30,15 +30,29 @@ the closest line of the file. Paths resolve against --root (default: the current
 
 Exit: 0 valid, 1 invalid, 2 internal error.
 """
-import json, sys, os, hashlib, re, subprocess, unicodedata, difflib
+import json, sys, os, hashlib, re, subprocess, unicodedata, difflib, posixpath
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCHEMA = os.path.join(ROOT, ".agents", "references", "finding-schema.json")
 
+def canon_path(file):
+    file = str(file)
+    return posixpath.normpath(file.replace("\\", "/")) if file else file
+
 def finding_id(file, line, locus, lens=None):
-    # lens is deliberately NOT in the identity: the same defect found by two
-    # lenses must dedup to one finding. (Codex review, PR #140.)
-    return hashlib.sha1(f"{file}:{line}:{locus}".encode()).hexdigest()
+    return hashlib.sha1(f"{canon_path(file)}:{line}:{locus}".encode()).hexdigest()
+
+def _utf8_stdio():
+    for s in (sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+
+def _read_json_text(path):
+    if path:
+        return open(path, encoding="utf-8-sig").read()
+    return sys.stdin.buffer.read().decode("utf-8-sig")
 
 def validate(data, schema):
     errs = []
@@ -182,7 +196,7 @@ def check_quotes(args):
             print("usage: --check-quotes REPORT.json [--root DIR]", file=sys.stderr); return 2
         root = args[i + 1]; args = args[:i] + args[i + 2:]
     try:
-        data = json.loads(open(args[0]).read() if args else sys.stdin.read())
+        data = json.loads(_read_json_text(args[0] if args else None))
     except Exception as e:
         print(f"validate-findings: cannot read findings: {e}", file=sys.stderr); return 2
     if not isinstance(data, list):
@@ -203,14 +217,13 @@ def check_quotes(args):
         if not quotes:
             continue
         where = f"findings[{i}] ({f.get('file')}:{f.get('line')}, {f.get('locus', '')})"
-        own = str(f.get("file", ""))
+        own = canon_path(f.get("file", ""))
         txt, why, _ = text_of(own)
         if why == "missing":
             misses.append(f"{where}: cannot check {len(quotes)} quote(s) — file not found: {own}")
             continue
-        # The finding's file, plus any other file the evidence names by path (a parity
-        # finding quotes the Beamer source while citing the Quarto file).
-        others = [m.group(1) for m in PATHLIKE.finditer(f["evidence"]) if m.group(1) != own]
+        others = [canon_path(m.group(1)) for m in PATHLIKE.finditer(f["evidence"])]
+        others = [o for o in others if o != own]
         sources = [own] + [o for o in dict.fromkeys(others) if os.path.isfile(os.path.join(root, o))]
         readable = [text_of(src) for src in sources if text_of(src)[0] is not None]
         if not readable:
@@ -236,6 +249,7 @@ def check_quotes(args):
     return 0
 
 def main():
+    _utf8_stdio()
     a = sys.argv[1:]
     if a and a[0] == "--check-quotes":
         return check_quotes(a[1:])
@@ -247,11 +261,11 @@ def main():
     if fill:
         a = a[1:]
     try:
-        schema = json.load(open(SCHEMA))
+        schema = json.load(open(SCHEMA, encoding="utf-8"))
     except Exception as e:
         print(f"validate-findings: cannot read schema: {e}", file=sys.stderr); return 2
     try:
-        raw = open(a[0]).read() if a else sys.stdin.read()
+        raw = _read_json_text(a[0] if a else None)
         data = json.loads(raw)
     except json.JSONDecodeError as e:
         print(f"validate-findings: invalid JSON: {e}", file=sys.stderr); return 1

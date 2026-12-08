@@ -17,13 +17,13 @@ NAME_RE = re.compile(r'[a-z0-9]+(-[a-z0-9]+)*')
 
 def main():
     errs, warns = [], []
-    skills = sorted(glob.glob(os.path.join(ROOT, ".agents/skills/*/SKILL.md")))
+    skills = sorted(glob.glob(os.path.join(glob.escape(ROOT), ".agents/skills/*/SKILL.md")))
     if not skills:
         print("check-spec-conformance: no skills found", file=sys.stderr); return 2
     for f in skills:
         d = os.path.basename(os.path.dirname(f))
         rel = os.path.relpath(f, ROOT)
-        s = open(f, encoding="utf-8", errors="ignore").read()
+        s = open(f, encoding="utf-8-sig", errors="ignore").read()
         m = re.match(r'^---\n(.*?)\n---\n(.*)$', s, re.S)
         if not m:
             errs.append(f"{rel}: no YAML frontmatter"); continue
@@ -42,7 +42,7 @@ def main():
         if not desc:                       errs.append(f"{rel}: missing required 'description'")
         elif len(desc) > 1024:             errs.append(f"{rel}: description {len(desc)} chars > 1024 spec max")
         n = body.count("\n")
-        if n > 500:                        errs.append(f"{rel}: body {n} lines > 500 (spec guidance: split into references/)")
+        if n > 500:                        warns.append(f"{rel}: body {n} lines > 500 (spec guidance: split into references/)")
         keys = set(re.findall(r'^([a-zA-Z_-]+):', fm, re.M))
         unknown = keys - SPEC_FIELDS - CC_ONLY
         if unknown:
@@ -64,4 +64,8 @@ def main():
     return 1 if errs else 0
 
 if __name__ == "__main__":
+    try:
+        sys.stdout.reconfigure(errors="replace")
+    except (AttributeError, ValueError):
+        pass
     sys.exit(main())

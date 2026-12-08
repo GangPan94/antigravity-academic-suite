@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-Open Issues Hook (SessionStart) — OPT-IN
+Open Issues Hook (SessionStart "startup") — OPT-IN
 
 When the project keeps its to-do list in GitHub issues (see the /issues skill),
 a new session is more useful if it starts knowing what is open. This lists the
-open issues' numbers, titles and labels for Antigravity at startup.
+open issues' numbers, titles and labels at startup.
 
-Off by default. Turn it on with ANTIGRAVITY_ISSUES_AT_START=1 in the shell.
+Off by default. Turn it on with ANTIGRAVITY_ISSUES_AT_START=1 (or CLAUDE_ISSUES_AT_START=1).
 
 Output contract (Antigravity SessionStart / PreInvocation):
   exit 0 + JSON {"injectSteps": [{"ephemeralMessage": "..."}]} on stdout.
@@ -44,26 +44,32 @@ def main() -> int:
     flag = os.environ.get("ANTIGRAVITY_ISSUES_AT_START", "") or os.environ.get("CLAUDE_ISSUES_AT_START", "")
     if flag.strip().lower() not in ("1", "on", "true", "yes"):
         return 0
-    if not shutil.which("gh"):
+    if os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk"):
         return 0
     try:
-        data = json.load(sys.stdin)
+        data = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
     except (json.JSONDecodeError, EOFError, ValueError):
-        data = {}
-    if not isinstance(data, dict):
+        return 0
+    if not isinstance(data, dict) or "cursor_version" in data:
+        return 0
+    if "source" in data and data.get("source") != "startup":
+        return 0
+    if not shutil.which("gh"):
         return 0
 
     workspace_paths = data.get("workspacePaths") or []
     project = (
         (workspace_paths[0] if workspace_paths else "")
         or os.environ.get("ANTIGRAVITY_PROJECT_DIR", "")
+        or os.environ.get("CLAUDE_PROJECT_DIR", "")
         or data.get("cwd", "")
         or None
     )
     try:
         r = subprocess.run(
             ["gh", "api", "repos/{owner}/{repo}/issues?state=open&sort=updated&per_page=50"],
-            capture_output=True, text=True, timeout=TIMEOUT_S, cwd=project,
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=TIMEOUT_S, cwd=project,
         )
     except (subprocess.TimeoutExpired, OSError):
         return 0

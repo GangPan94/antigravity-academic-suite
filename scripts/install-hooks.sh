@@ -9,7 +9,7 @@
 #
 set -euo pipefail
 
-REPO_ROOT="$(git rev-parse --show-toplevel)"
+REPO_ROOT="$(git -C "$(cd "$(dirname "$0")" && pwd)" rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
 
 if [ ! -d .githooks ]; then

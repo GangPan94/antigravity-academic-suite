@@ -7,11 +7,10 @@ the title's four most distinctive words, the top three of them alone in titles, 
 --search term you pass, and up to three file paths the title or body names; at most
 eight searches, and any dropped are reported) and lists what it finds. The issue body
 records how many searches of each kind ran and the verdict — not the search text, which
-may hold terms the author did not mean to publish. The issue is created only when every candidate has been reviewed and
-judged distinct, which you record with --checked. The check and its verdict are
-appended to the issue body, so the record shows the search was done.
+may hold terms the author did not mean to publish. The issue is created only when every
+candidate has been reviewed and judged distinct, which you record with --checked.
 
-The issue-guard hook blocks a raw `gh issue create` from Claude and points here.
+The issue-guard hook blocks a raw `gh issue create` from Antigravity and points here.
 
 Usage:
   python3 scripts/file-issue.py --title "..." --body-file body.md \
@@ -48,6 +47,66 @@ makes new now problem problems still wrong
 WORD = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.\-/]*[A-Za-z0-9_]|[A-Za-z0-9_]")
 PATH = re.compile(r"(?<![\w/.-])(?:[\w.-]+/)*[\w.-]+\.(?:R|r|py|sh|tex|qmd|md|Rmd|do|ado|ipynb|"
                   r"json|ya?ml|csv|bib|html|js|css|scss|toml|txt)\b")
+UPSTREAM_TEMPLATE = "github.com/gangpan94/antigravity-academic-suite"
+_URL_FORM = re.compile(r"^(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*)://(?:[^@/]*@)?"
+                       r"(?P<host>\[[^\]/]+\]|[^/:\[\]]+)(?::\d*)?/(?P<path>.+)$")
+_SCP_FORM = re.compile(r"^(?:[^@/:]+@)?(?P<host>\[[^\]/]+\]|[^/:\[\]@]+):(?P<path>.+)$")
+_SLUG = re.compile(r"^/?(?P<owner>[A-Za-z0-9_.-]+)/(?P<name>[A-Za-z0-9_.-]+?)(?:\.git)?/?$")
+_SSH_SCHEMES = {"ssh", "git+ssh", "ssh+git"}
+
+
+def _is_local(url: str) -> bool:
+    if url.lower().startswith("file:") or re.match(r"^[A-Za-z]:([\\/]|$)", url):
+        return True
+    colon = url.find(":")
+    return colon == -1 or "/" in url[:colon] or "\\" in url[:colon]
+
+
+def _ssh_hostname(alias: str) -> str | None:
+    try:
+        r = subprocess.run(["ssh", "-G", "--", alias], capture_output=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if r.returncode != 0:
+        return None
+    for line in r.stdout.decode("utf-8", "replace").splitlines():
+        key, _, value = line.strip().partition(" ")
+        if key.lower() == "hostname" and value.strip():
+            return value.strip().lower()
+    return None
+
+
+def origin_repo() -> str | None:
+    """The --repo to pin, as HOST/OWNER/NAME, read from `git remote get-url origin`."""
+    try:
+        r = subprocess.run(["git", "remote", "get-url", "origin"],
+                           capture_output=True, timeout=5)
+    except OSError:
+        return None
+    except subprocess.TimeoutExpired:
+        raise ValueError("`git remote get-url origin` timed out") from None
+    if r.returncode != 0:
+        return None
+    url = r.stdout.decode("utf-8", "replace").strip()
+    if not url or _is_local(url):
+        return None
+    m = _URL_FORM.match(url) or _SCP_FORM.match(url)
+    s = _SLUG.match(m.group("path")) if m and "\n" not in url else None
+    host = m.group("host").lower() if m else ""
+    if not s or host.startswith("-") or "\ufffd" in host:
+        raise ValueError("the origin remote's URL (`git remote get-url origin`) does not name "
+                         "a HOST/OWNER/NAME repository this script can identify")
+    if m.re is _SCP_FORM or m.group("scheme").lower() in _SSH_SCHEMES:
+        if host != "github.com":
+            real = _ssh_hostname(host)
+            if not real:
+                raise ValueError(f"cannot tell which server the ssh host {host!r} in origin "
+                                 "points to (`ssh -G` gave no hostname)")
+            host = real
+    if host.endswith(".github.com"):
+        host = "github.com"
+    repo = f"{host}/{s.group('owner')}/{s.group('name')}"
+    return None if repo.lower() == UPSTREAM_TEMPLATE else repo
 
 
 def keywords(title: str) -> list[str]:
@@ -57,13 +116,10 @@ def keywords(title: str) -> list[str]:
         if len(k) >= 3 and k not in STOP and k not in seen:
             seen.add(k)
             out.append(k)
-    return sorted(out, key=len, reverse=True)       # longest first: usually the most specific
+    return sorted(out, key=len, reverse=True)
 
 
 def build_queries(title: str, body: str, extra: list[str]) -> list[tuple[str, str]]:
-    """(kind, query) pairs, deduplicated by query. The kind — not the query — is what
-    the issue body records, so a --search term or a path never reaches a public issue
-    unless the author wrote it there."""
     kw = keywords(title)
     qs: list[tuple[str, str]] = []
     if kw:
@@ -81,11 +137,11 @@ def search(query: str, repo: str | None) -> list[dict]:
            "--json", "number,title,state,url"]
     if repo:
         cmd += ["--repo", repo]
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    r = subprocess.run(cmd, capture_output=True, timeout=60)
     if r.returncode != 0:
         raise RuntimeError(f"`{' '.join(cmd[:4])} ... {query!r}` failed: "
-                           f"{(r.stderr or r.stdout).strip()[:300]}")
-    return json.loads(r.stdout or "[]")
+                           f"{(r.stderr or r.stdout).decode('utf-8', 'replace').strip()[:300]}")
+    return json.loads(r.stdout.decode("utf-8") or "[]")
 
 
 def parse_checked(values: list[str]) -> set[int]:
@@ -103,9 +159,25 @@ def main() -> int:
                     help="extra search terms (a section name, a function, a table label)")
     ap.add_argument("--checked", action="append", default=[],
                     help="issue numbers you reviewed and judged distinct, e.g. 12,15")
-    ap.add_argument("--repo", help="owner/name (default: the repository gh infers)")
+    ap.add_argument("--repo", help="[HOST/]OWNER/NAME (default: the origin remote as HOST/OWNER/NAME, "
+                                   "unless origin is the template on github.com or a local path)")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
+    if not a.repo:
+        try:
+            a.repo = origin_repo()
+        except ValueError as e:
+            print(f"file-issue: CANNOT RUN — {e}. Pass --repo OWNER/NAME, so the issue cannot "
+                  "land in a repository you did not mean (#174). Nothing was created.",
+                  file=sys.stderr)
+            return 2
+        if a.repo:
+            print(f"file-issue: filing in {a.repo} (the origin remote)")
+    for s in (sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
 
     if not shutil.which("gh"):
         print("file-issue: CANNOT RUN — the GitHub CLI (gh) is not on PATH. Install it "
@@ -134,9 +206,12 @@ def main() -> int:
             for it in search(q, a.repo):
                 row = found.setdefault(it["number"], {**it, "hits": 0})
                 row["hits"] += 1
-    except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError, KeyError) as e:
+    except (RuntimeError, subprocess.TimeoutExpired, ValueError, KeyError) as e:
+        hint = (" If this is a fork, enable Issues under GitHub → Settings → General → "
+                "Features → Issues so issues stay in your repository rather than the public template."
+                if "disabled" in str(e).lower() else "")
         print(f"file-issue: CANNOT RUN — the duplicate search did not complete ({e}). "
-              "Nothing was created: an unchecked issue is what this script exists to prevent.",
+              f"Nothing was created: an unchecked issue is what this script exists to prevent.{hint}",
               file=sys.stderr)
         return 2
 
@@ -152,8 +227,9 @@ def main() -> int:
                   f"(matched {r['hits']} of {len(queries)} searches)")
         if len(pending) > SHOW:
             print(f"  ... and {len(pending) - SHOW} more with fewer matches")
-        print("\nRead each one (gh issue view N). If one is the same problem, add to it instead:")
-        print("  gh issue comment N --body-file <file>    (and gh issue reopen N if it is back)")
+        rp = f" --repo {a.repo}" if a.repo else ""
+        print(f"\nRead each one (gh issue view N{rp}). If one is the same problem, add to it instead:")
+        print(f"  gh issue comment N{rp} --body-file <file>    (and gh issue reopen N{rp} if it is back)")
         shown = ",".join(str(r["number"]) for r in pending[:SHOW])
         print(f"If the new issue is distinct from all of them, re-run with --checked {shown}")
         print("Nothing was created.")
@@ -187,14 +263,13 @@ def main() -> int:
         print("Would run: " + shlex.join(cmd + ["--body-file", "<body>"]))
         return 0
 
-    # The body can hold unpublished findings, so its temp file is removed once gh has
-    # it; only a refused create keeps it, named, so the author can fix and retry.
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as f:
         f.write(full)
         path = f.name
     keep = False
     try:
-        r = subprocess.run(cmd + ["--body-file", path], capture_output=True, text=True)
+        r = subprocess.run(cmd + ["--body-file", path], capture_output=True,
+                           encoding="utf-8", errors="replace")
         sys.stdout.write(r.stdout)
         if r.returncode != 0:
             keep = True

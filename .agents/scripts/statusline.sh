@@ -1,84 +1,97 @@
 #!/usr/bin/env bash
-# Antigravity status line: shows permission mode, model, and git branch.
-#
-# Antigravity pipes a JSON session snapshot to stdin. Relevant keys:
-#   .model.display_name      e.g. "Opus <version>"
-#   .permission_mode         e.g. "bypassPermissions" | "plan" | "acceptEdits" | "default"
-#   .workspace.current_dir   absolute path of the cwd
-#
-# Design goal: always show permission mode so prompt-fatigue is diagnosable at a glance.
+# Antigravity status line: shows permission mode, model/effort, git branch, gate status, plan, and context %.
 
 set -euo pipefail
 
 INPUT="$(cat)"
 
-# Parse all three fields in a single python3 invocation. Status line renders
-# on every turn; avoid three forks when one suffices.
 parsed="$(printf '%s' "$INPUT" | python3 -c "
 import sys, json
+sys.stdout.reconfigure(encoding='utf-8', newline='\n')
 try:
-    d = json.load(sys.stdin)
+    d = json.loads(sys.stdin.buffer.read().decode('utf-8', 'replace'))
 except Exception:
     d = {}
-print(d.get('permission_mode', '?'))
-print((d.get('model') or {}).get('display_name', '?'))
-print((d.get('workspace') or {}).get('current_dir', '.'))
-" 2>/dev/null || printf '?\n?\n\n')"
+pct = (d.get('context_window') or {}).get('used_percentage')
+print(d.get('permission_mode') or '')
+print((d.get('model') or {}).get('display_name') or '?')
+print((d.get('workspace') or {}).get('current_dir') or '.')
+print((d.get('effort') or {}).get('level') or '')
+print('' if pct is None else int(float(pct)))
+" 2>/dev/null || printf '\n?\n\n\n\n')"
 
 mode="$(printf '%s' "$parsed" | sed -n '1p')"
 model="$(printf '%s' "$parsed" | sed -n '2p')"
 cwd="$(printf '%s' "$parsed" | sed -n '3p')"
-[ -n "$mode" ] || mode="?"
+effort="$(printf '%s' "$parsed" | sed -n '4p')"
+native_pct="$(printf '%s' "$parsed" | sed -n '5p')"
 [ -n "$model" ] || model="?"
 [ -n "$cwd" ] && [ "$cwd" != "." ] || cwd="$(pwd)"
 
 case "$mode" in
     bypassPermissions) mode_badge="[BYPASS]" ;;
+    auto)              mode_badge="[AUTO]" ;;
     acceptEdits)       mode_badge="[AUTO-EDIT]" ;;
     plan)              mode_badge="[PLAN]" ;;
-    default)           mode_badge="[PROMPT]" ;;
+    default|manual)    mode_badge="[PROMPT]" ;;
+    "")                mode_badge="" ;;
     *)                 mode_badge="[$mode]" ;;
 esac
+[ -n "$effort" ] && model="${model}·${effort}"
 
-# Optional enrichment (branch, dirty count, plan status, context %).
-# Wrapped in `set +e` so a probe failure can never blank the status line.
 set +e
 branch=""
 dirty=""
+gate=""
+top=""
 if [ -d "$cwd/.git" ] || git -C "$cwd" rev-parse --git-dir >/dev/null 2>&1; then
     branch="$(git -C "$cwd" branch --show-current 2>/dev/null)"
     n="$(git -C "$cwd" status --porcelain 2>/dev/null | grep -c '.')"
     [ "${n:-0}" -gt 0 ] 2>/dev/null && dirty="±${n}"
-fi
-
-# Most-recent plan's status (DRAFT / APPROVED / COMPLETED).
-plan_badge=""
-latest_plan="$(ls -t "$cwd"/quality_reports/plans/*.md 2>/dev/null | head -1)"
-if [ -n "$latest_plan" ]; then
-    if   grep -qi 'COMPLETED' "$latest_plan" 2>/dev/null; then plan_badge="plan:done"
-    elif grep -qi 'APPROVED'  "$latest_plan" 2>/dev/null; then plan_badge="plan:approved"
-    elif grep -qi 'DRAFT'     "$latest_plan" 2>/dev/null; then plan_badge="plan:DRAFT"
+    top="$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null)"
+    if [ -n "$top" ] && [ -f "$top/.githooks/pre-commit" ]; then
+        hp="$(git -C "$top" config --get core.hooksPath 2>/dev/null)"
+        case "$hp" in
+            "") hp_abs="" ;;
+            /*|~*) hp_abs="$(cd "${hp/#\~/$HOME}" 2>/dev/null && pwd -P)" ;;
+            *) hp_abs="$(cd "$top/$hp" 2>/dev/null && pwd -P)" ;;
+        esac
+        [ "$hp_abs" = "$(cd "$top/.githooks" && pwd -P)" ] || gate="gate:off"
     fi
 fi
 
-# Context % — best-effort, persisted by context-monitor.py under the
-# session dir keyed by md5(project_dir)[:8].
-ctx=""
-# Mirror context-monitor.py's get_session_dir() EXACTLY: ANTIGRAVITY_PROJECT_DIR set →
-# hash it; unset/empty → the writer falls back to sessions/default/, so do the same
-# (hashing the git toplevel here would point at the wrong folder on that path).
-if [ -n "${ANTIGRAVITY_PROJECT_DIR:-}" ]; then
-    hash="$(printf '%s' "$ANTIGRAVITY_PROJECT_DIR" | python3 -c 'import sys,hashlib; print(hashlib.md5(sys.stdin.read().encode()).hexdigest()[:8])' 2>/dev/null)"
-else
-    hash="default"
+plan_badge=""
+latest_plan="$(ls -t "${top:-$cwd}"/quality_reports/plans/*.md 2>/dev/null | head -1)"
+if [ -n "$latest_plan" ]; then
+    pstatus="$(grep -m1 -oiE '^[[:space:]]*\**[[:space:]]*status[[:space:]]*\**[[:space:]]*:[[:space:]]*\**[[:space:]]*(draft|approved|completed|implemented|in[ -]?progress)' "$latest_plan" 2>/dev/null \
+               | sed -E 's/.*:[[:space:]]*\**[[:space:]]*//' | tr '[:upper:]' '[:lower:]')"
+    case "$pstatus" in
+        completed*|implemented*) plan_badge="plan:done" ;;
+        approved*)               plan_badge="plan:approved" ;;
+        draft*)                  plan_badge="plan:DRAFT" ;;
+    esac
 fi
-pct_file="$HOME/.agents/sessions/${hash}/context-pct.txt"
-[ -f "$pct_file" ] && ctx="ctx $(cat "$pct_file" 2>/dev/null)%"
+
+ctx=""
+if [ -n "$native_pct" ]; then
+    ctx="ctx ${native_pct}%"
+else
+    proj="${ANTIGRAVITY_PROJECT_DIR:-${CLAUDE_PROJECT_DIR:-}}"
+    if [ -n "$proj" ]; then
+        hash="$(printf '%s' "$proj" | python3 -c 'import sys,hashlib; print(hashlib.md5(sys.stdin.read().encode()).hexdigest()[:8])' 2>/dev/null)"
+    else
+        hash="default"
+    fi
+    pct_file="$HOME/.gemini/antigravity/sessions/${hash}/context-pct.txt"
+    [ -f "$pct_file" ] && ctx="ctx $(cat "$pct_file" 2>/dev/null)%"
+fi
 set -e
 
-line="$mode_badge  $model"
+line="$model"
+[ -n "$mode_badge" ] && line="$mode_badge  $line"
 [ -n "$branch" ] && line="$line  @ $branch"
 [ -n "$dirty" ] && line="$line $dirty"
+[ -n "$gate" ] && line="$line  $gate"
 [ -n "$plan_badge" ] && line="$line  $plan_badge"
 [ -n "$ctx" ] && line="$line  $ctx"
 

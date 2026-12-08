@@ -28,7 +28,23 @@ Spawn the **verifier** agent (via the `invoke_subagent` tool with `subagent_type
 
 ### Step 0b: Consistency Gate (Pre-Commit)
 
-**Runs unconditionally.** The full backtest suite — all ten gates (surface-sync count claims like `"18 agents, 61 skills, 37 rules, 11 hooks"` and marked tables, skill integrity, model currency, links, spec conformance, staleness, repo hygiene, derived counts, ledger coverage, hook battery):
+**Runs once per commit, here or in the git hook.** The gate is the full backtest suite — all eleven gates (surface-sync count claims like `"18 agents, 61 skills, 37 rules, 11 hooks"` and marked tables, skill integrity, model currency, links, spec conformance, staleness, repo hygiene, derived counts, ledger coverage, hook battery, portability):
+
+First decide where it runs. **Leave it to the git hook only when all three of these hold**, because only then is the hook sure to run this same suite on this commit. (It leaves out the hook battery when nothing the battery tests is staged, since the battery's result cannot change then; CI always runs everything.)
+
+```bash
+git config --get core.hooksPath                                                    # must print .githooks
+test -x "$(git rev-parse --show-toplevel)/.githooks/pre-commit" && echo executable # must print executable
+git status --porcelain -- ':/.githooks'                                            # must print nothing
+```
+
+1. **`core.hooksPath` is `.githooks`:** `./scripts/install-hooks.sh` has been run.
+2. **The hook file is executable.** Git skips a hook file that is missing or not executable, and still commits.
+3. **Nothing under `.githooks/` is changed, staged or untracked.** An edited hook is itself what needs testing, and it could exit 0 without running the suite. Git refuses a commit only when the hook exits nonzero.
+
+If all three hold, say so in one line and skip the run here: running it twice costs a minute or more and adds nothing. A red gate then shows up in Step 4, where the hook refuses the commit and prints that gate's output. Treat that refusal exactly like a red result below; the fix is never `--no-verify`.
+
+**Otherwise, run the suite here:**
 
 ```bash
 ./scripts/backtest.sh
@@ -86,9 +102,16 @@ EOF
 Without `--pr`, and without the user asking for a pull request, skip this step: the commit stays
 local and the report says so.
 
+**Fork safety check (#175/#176):** Before running `gh pr create`, check `git remote get-url origin`.
+If `origin` is a fork (not `github.com/GangPan94/antigravity-academic-suite`), pass `--repo <HOST>/<OWNER>/<NAME>`,
+read from that URL, explicitly to `gh pr create` (with the host: an `OWNER/NAME` pin still lets
+`GH_HOST` pick the server) unless the user explicitly asked to open a pull request upstream
+against `GangPan94/antigravity-academic-suite` — otherwise `gh pr create` defaults to the upstream
+template repository and publishes the user's paper/coursework PR publicly there.
+
 ```bash
 git push -u origin <branch-name>
-gh pr create --title "<short title>" --body "$(cat <<'EOF'
+gh pr create --repo <HOST>/<OWNER>/<NAME> --title "<short title>" --body "$(cat <<'EOF'
 ## Summary
 <1-3 bullet points>
 

@@ -13,6 +13,20 @@
       }
     ]
   },
+  "dirty-tree-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 hooks/dirty-tree-guard.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
   "root-of-trust-guard": {
     "PreToolUse": [
       {

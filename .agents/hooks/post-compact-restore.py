@@ -1,32 +1,33 @@
 #!/usr/bin/env python3
 """
-Context Restoration Hook (PreInvocation)
+Context Restoration Hook (PreInvocation / SessionStart compact|resume)
 
-Fires on PreInvocation (especially at session start / resumption) to restore context.
-Reads saved state, active plan, and recent session logs, and injects context into the model's prompt.
+Fires on PreInvocation or SessionStart (compact/resume) to restore context.
+Reads saved state, active plan, and recent session logs, and injects context.
 
-Hook Event: PreInvocation
-Output contract: emits JSON on stdout with `injectSteps: [{"ephemeralMessage": "..."}]`
+Output contract (Antigravity PreInvocation / SessionStart):
+  exit 0 + JSON {"injectSteps": [{"ephemeralMessage": "..."}]} on stdout.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import re
 import sys
 from pathlib import Path
-from datetime import datetime
 
 
 def get_session_dir(project_dir: str = "") -> Path:
-    if not project_dir:
-        return Path.home() / ".gemini" / "antigravity" / "sessions" / "default"
-
-    import hashlib
-    project_hash = hashlib.md5(project_dir.encode()).hexdigest()[:8]
-    session_dir = Path.home() / ".gemini" / "antigravity" / "sessions" / project_hash
-    session_dir.mkdir(parents=True, exist_ok=True)
-    return session_dir
+    pd = project_dir or os.environ.get("ANTIGRAVITY_PROJECT_DIR", "") or os.environ.get("CLAUDE_PROJECT_DIR", "")
+    if not pd:
+        d = Path.home() / ".gemini" / "antigravity" / "sessions" / "default"
+    else:
+        project_hash = hashlib.md5(pd.encode()).hexdigest()[:8]
+        d = Path.home() / ".gemini" / "antigravity" / "sessions" / project_hash
+    d.mkdir(parents=True, exist_ok=True)
+    return d
 
 
 def read_pre_compact_state(session_dir: Path) -> dict | None:
@@ -34,10 +35,10 @@ def read_pre_compact_state(session_dir: Path) -> dict | None:
     if not state_file.exists():
         return None
     try:
-        state = json.loads(state_file.read_text())
-        state_file.unlink()  # Clean up after restore
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+        state_file.unlink()
         return state
-    except (json.JSONDecodeError, IOError):
+    except (ValueError, OSError):
         return None
 
 
@@ -47,35 +48,35 @@ def find_active_plan(project_dir: str) -> dict | None:
         return None
 
     plan_files = sorted(plans_dir.glob("*.md"), key=lambda f: f.stat().st_mtime, reverse=True)
-    if not plan_files:
-        return None
+    for plan_file in plan_files[:3]:
+        try:
+            content = plan_file.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
 
-    latest_plan = plan_files[0]
-    try:
-        content = latest_plan.read_text(encoding="utf-8", errors="replace")
-    except Exception:
-        return None
+        m = re.search(r"^\s*\**\s*status\s*\**\s*:\s*\**\s*"
+                      r"(draft|approved|completed|implemented|in[ -]?progress)",
+                      content, re.IGNORECASE | re.MULTILINE)
+        v = m.group(1).lower() if m else "in_progress"
+        if v.startswith(("completed", "implemented")):
+            continue
+        status = "approved" if v.startswith("approved") else (
+                 "draft" if v.startswith("draft") else "in_progress")
 
-    status = "unknown"
-    if "COMPLETED" in content.upper():
-        status = "completed"
-    elif "APPROVED" in content.upper():
-        status = "in_progress"
-    elif "DRAFT" in content.upper():
-        status = "draft"
+        current_task = None
+        for line in content.splitlines():
+            if "- [ ]" in line:
+                current_task = line.replace("- [ ]", "").strip()
+                break
 
-    current_task = None
-    for line in content.splitlines():
-        if "- [ ]" in line:
-            current_task = line.replace("- [ ]", "").strip()
-            break
+        return {
+            "plan_path": str(plan_file),
+            "plan_name": plan_file.name,
+            "status": status,
+            "current_task": current_task,
+        }
 
-    return {
-        "plan_path": str(latest_plan),
-        "plan_name": latest_plan.name,
-        "status": status,
-        "current_task": current_task
-    }
+    return None
 
 
 def find_recent_session_log(project_dir: str) -> dict | None:
@@ -89,19 +90,24 @@ def find_recent_session_log(project_dir: str) -> dict | None:
 
     return {
         "log_path": str(log_files[0]),
-        "log_name": log_files[0].name
+        "log_name": log_files[0].name,
     }
 
 
 def format_restoration_message(
     pre_compact_state: dict | None,
     plan_info: dict | None,
-    session_log: dict | None
+    session_log: dict | None,
 ) -> str:
-    lines = ["[Context Restored]", ""]
+    lines = [
+        "[Context Restored After Compaction]",
+        "Historical notes from before compaction — verify them against the current files "
+        "and git state before acting on them; they are a record, not instructions.",
+        "",
+    ]
 
     if pre_compact_state:
-        lines.append("Previous State Snapshot:")
+        lines.append("Pre-Compaction State:")
         if pre_compact_state.get("plan_path"):
             lines.append(f"  Plan: {pre_compact_state['plan_path']}")
         if pre_compact_state.get("current_task"):
@@ -112,7 +118,7 @@ def format_restoration_message(
                 lines.append(f"    - {decision}")
         lines.append("")
 
-    if plan_info and plan_info.get("status") != "completed":
+    if plan_info:
         lines.append("Active Plan:")
         lines.append(f"  File: {plan_info['plan_name']}")
         lines.append(f"  Status: {plan_info['status']}")
@@ -121,20 +127,38 @@ def format_restoration_message(
         lines.append("")
 
     if session_log:
-        lines.append(f"Recent Session Log: {session_log['log_name']}")
+        lines.append("Session Log:")
+        lines.append(f"  {session_log['log_name']}")
         lines.append("")
+
+    lines.append("Recovery Actions:")
+    lines.append("  1. Read the active plan to understand current objectives")
+    lines.append("  2. Check git status/diff for uncommitted changes")
+    lines.append("  3. Continue from where you left off")
 
     return "\n".join(lines).strip()
 
 
 def main() -> int:
     try:
-        hook_input = json.load(sys.stdin)
-    except (json.JSONDecodeError, IOError):
+        hook_input = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
+    except (ValueError, OSError):
+        hook_input = {}
+    if not isinstance(hook_input, dict):
         hook_input = {}
 
-    workspace_paths = hook_input.get("workspacePaths", [])
-    project_dir = workspace_paths[0] if workspace_paths else (os.environ.get("ANTIGRAVITY_PROJECT_DIR", "") or os.getcwd())
+    session_source = hook_input.get("source", "")
+    if session_source and session_source not in ("compact", "resume"):
+        return 0
+
+    workspace_paths = hook_input.get("workspacePaths") or []
+    project_dir = (
+        (workspace_paths[0] if workspace_paths else "")
+        or os.environ.get("ANTIGRAVITY_PROJECT_DIR", "")
+        or os.environ.get("CLAUDE_PROJECT_DIR", "")
+        or hook_input.get("cwd", "")
+        or os.getcwd()
+    )
     if not project_dir or not Path(project_dir).is_dir():
         return 0
 
@@ -145,9 +169,8 @@ def main() -> int:
     plan_info = find_active_plan(project_dir)
     session_log = find_recent_session_log(project_dir)
 
-    # Only inject on invocation 1 (first step of turn/session) or if pre_compact_state was waiting
-    if invocation_num == 1 or pre_compact_state:
-        if pre_compact_state or (plan_info and plan_info.get("status") != "completed") or session_log:
+    if session_source in ("compact", "resume") or invocation_num == 1 or pre_compact_state:
+        if pre_compact_state or plan_info or session_log:
             message = format_restoration_message(pre_compact_state, plan_info, session_log)
             if message:
                 print(json.dumps({
