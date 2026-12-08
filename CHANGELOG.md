@@ -10,7 +10,7 @@ If you have forked this template, see **Upgrading Your Fork** below for pulling 
 
 ---
 
-## [1.2.0] — 2026-12-08
+## [1.1.1] — 2026-12-08
 
 ### Added
 
