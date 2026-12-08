@@ -10,6 +10,14 @@ If you have forked this template, see **Upgrading Your Fork** below for pulling 
 
 ---
 
+## [1.0.1] — 2026-12-07
+
+### Fixed
+
+- **Strict YAML frontmatter compatibility** — Quoted the `description:` frontmatter field (escaping internal quotes, wording unchanged) in 6 skills (`diagnose`, `econ-write`, `oracle-review`, `promote-memory`, `review-paper`, `translate-to-quarto`) whose unquoted colons (`: `) failed strict YAML parsers such as Claude Code.
+
+---
+
 ## [1.0.0] — 2026-12-06
 
 ### Initial Public Release (`antigravity-academic-suite`)
