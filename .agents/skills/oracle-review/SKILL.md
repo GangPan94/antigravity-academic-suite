@@ -1,6 +1,6 @@
 ---
 name: oracle-review
-description: Run an external frontier-model referee (Antigravity -> a different vendor's frontier model via the Oracle CLI) on a paper, proof, estimator, or replication package -- and adjudicate what comes back. Use when the user says "send this to oracle", "get an external review", "run a referee round", "deep-check this proof", or before a submission when an independent second opinion is worth more than another in-house pass. Never launches bare: brief first, evidence-forcing prompt, coverage manifest, then CONFIRMED/REFUTED/DOWNGRADED triage.
+description: "Run an external frontier-model referee (Antigravity -> a different vendor's frontier model via the Oracle CLI) on a paper, proof, estimator, or replication package -- and adjudicate what comes back. Use when the user says \"send this to oracle\", \"get an external review\", \"run a referee round\", \"deep-check this proof\", or before a submission when an independent second opinion is worth more than another in-house pass. Never launches bare: brief first, evidence-forcing prompt, coverage manifest, then CONFIRMED/REFUTED/DOWNGRADED triage."
 ---
 
 # Oracle review — an independent referee, then an honest triage

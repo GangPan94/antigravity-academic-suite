@@ -1,6 +1,6 @@
 ---
 name: econ-write
-description: Draft and revise economics, finance, and accounting papers using Cochrane/McCloskey/Shapiro-style craft: triangular introductions, concrete magnitudes, identification-first structure. Use with econ-humanizer and econ-writing-plus.
+description: "Draft and revise economics, finance, and accounting papers using Cochrane/McCloskey/Shapiro-style craft: triangular introductions, concrete magnitudes, identification-first structure. Use with econ-humanizer and econ-writing-plus."
 ---
 
 > **Barrios Skills** — John Barrios's curated workflow for economists and accountants. Prioritize reproducible empirical work, clear identification language, and journal-ready output.

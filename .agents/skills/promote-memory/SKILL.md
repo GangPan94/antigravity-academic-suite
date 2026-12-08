@@ -1,6 +1,6 @@
 ---
 name: promote-memory
-description: Review candidate learnings in Antigravity's native auto memory (`~/.gemini/config/projects/<project>/memory/`, machine-local) and run them through a five-critic council in parallel: generality, staleness, redundancy, evidence, format. Majority vote (3+ of 5) promotes the entry to MEMORY.md. Use when user says "promote memory", "review my learnings", "what should graduate to MEMORY.md", "five-critic council", or as monthly memory maintenance.
+description: "Review candidate learnings in Antigravity's native auto memory (`~/.gemini/config/projects/<project>/memory/`, machine-local) and run them through a five-critic council in parallel: generality, staleness, redundancy, evidence, format. Majority vote (3+ of 5) promotes the entry to MEMORY.md. Use when user says \"promote memory\", \"review my learnings\", \"what should graduate to MEMORY.md\", \"five-critic council\", or as monthly memory maintenance."
 ---
 
 <!-- Pattern adapted with attribution from Chris Blattman's claudeblattman v2.1
