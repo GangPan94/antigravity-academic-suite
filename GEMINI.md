@@ -128,7 +128,7 @@ The full table of all skills lives in [README.md](README.md#skills-agentsskills)
 - **Research / writing:** `/interview-me` `/kinney-three-paragraphs` `/lit-review` `/research-ideation` `/preregister` `/grant-proposal` `/data-management-plan` `/econ-write` `/econ-humanizer`
 - **Verification / rigor:** `/vaccinate` `/challenge` `/oracle-review` `/adjudicate-review` `/differential-audit` `/blast-radius` `/verify-artifact` `/credible-claims` `/deep-audit`
 - **Theoretical / math:** `/math-proof` `/gemini-math` `/co-math-init` `/co-math-status` `/proof-readability`
-- **Meta / workflow:** `/onboard` `/discover-features` `/commit` `/learn` `/new-skill` `/checkpoint` `/context-status` `/deep-audit` `/coauthor-brief` `/triage-inbox` `/issues`
+- **Meta / workflow:** `/onboard` `/discover-features` `/manage-skills` `/commit` `/learn` `/new-skill` `/checkpoint` `/context-status` `/deep-audit` `/coauthor-brief` `/triage-inbox` `/issues`
 
 Stata (`/stata-replication`), R packages (`/r-package-check`), TikZ (`/extract-tikz`, `/new-diagram`), and more — see the README for the complete index.
 

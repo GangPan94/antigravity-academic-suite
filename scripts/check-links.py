@@ -68,8 +68,9 @@ if not SCAN:
     print(f"check-links: no markdown found under {ROOT} — nothing was checked", file=sys.stderr)
     sys.exit(2)
 UNTRACKED_NFC = {NFC(f) for f in (tracked("--others", "--exclude-standard") or set())} if TRACKED is not None else set()
-UNSCANNED = sorted(NFC(relp(f)) for f in set(SCAN) if NFC(relp(f)) in UNTRACKED_NFC)
-SCAN = sorted(f for f in set(SCAN) if TRACKED is None or NFC(relp(f)) in TRACKED_NFC)
+SCAN_ACTIVE = {f for f in SCAN if not relp(f).startswith(".agents/archive/")}
+UNSCANNED = sorted(NFC(relp(f)) for f in SCAN_ACTIVE if NFC(relp(f)) in UNTRACKED_NFC)
+SCAN = sorted(f for f in SCAN_ACTIVE if TRACKED is None or NFC(relp(f)) in TRACKED_NFC)
 
 def strip_code(t):
     t = re.sub(r'```.*?```', lambda m: "\n"*m.group(0).count("\n"), t, flags=re.S)

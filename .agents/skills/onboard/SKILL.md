@@ -32,6 +32,7 @@ Turn a fresh fork of the Antigravity Academic Workflow Suite into a tailored res
 - Does **not** design an empirical identification strategy or write a research specification — hand off to [`/interview-me`](../interview-me/SKILL.md) once repo setup finishes.
 - Does **not** scaffold a co-mathematician proof subdirectory — hand off to [`/co-math-init`](../co-math-init/SKILL.md) if the user selects a theoretical/math project.
 - Does **not** install system binaries (XeLaTeX, Quarto, R, Stata) without permission — it runs `./scripts/validate-setup.sh` to report what is present or missing for the user's chosen stack.
+- Does **not** archive, move, or delete skills, agents, rules, or hooks under `.agents/`. Onboarding keeps all skills intact and uses `/discover-features` to filter recommendations to your stack — if you later want to archive unused skills for future reference or delete them to debloat Antigravity's active skill context (with automatic pointer and pre-commit gate updates), run [`/manage-skills`](../manage-skills/SKILL.md).
 
 ---
 
@@ -132,6 +133,7 @@ Synthesize the gathered answers + Phase 0 environment findings into a compact **
   - Create the local scheduled automation (`monthly-promote-memory` via the built-in `/automation` workflow — `0 9 1 * *` for monthly morning, `0 2 1 * *` for monthly overnight, or the user's custom cron, in their detected IANA timezone — instructing the agent to read `.agents/skills/promote-memory/SKILL.md`, run the five-critic council unattended, and draft `quality_reports/memory_promotion_<date>.md` without auto-modifying `MEMORY.md`, and pointing the user to enable it in the Automations dashboard) *(if Monthly morning, Monthly overnight, or Custom schedule was selected)*.
   - Create the local scheduled automation (`feature-discovery-digest` via the built-in `/automation` workflow — `0 9 * * 1` for Weekly Monday 9:00 AM, `0 9 1,15 * *` for Biweekly, or the user's custom cron, in their detected IANA timezone — passing `--reuse-conversation` so every digest appends to one ongoing thread, instructing the agent to read `.agents/skills/discover-features/SKILL.md` and run `/discover-features --unattended` without interactive prompts or tracked edits, and pointing the user to enable it in `[Open Automations Dashboard](sidecar://dashboard)` with an optional test run for `agent_permissions`) *(if Weekly, Biweekly, or Custom schedule was selected)*.
   - Report any missing tools from `./scripts/validate-setup.sh` that are required by the user's **Active Toolchain** (ignoring missing tools the user did not select, e.g., not warning about Quarto if the user is doing Stata/LaTeX-only research).
+- **Skill Catalog (advisory — no skills deleted):** All installed skills remain in `.agents/skills/` during onboarding (stack-filtered by `/discover-features`). After onboarding, you can optionally run `/manage-skills` to `--archive` unused skills into `.agents/archive/skills/` (reversible, frees active skill context budget) or `--delete` them permanently with automatic pointer/gate sync.
 
 Wait for a "yes" / approval before executing Phase 4.
 
@@ -151,6 +153,8 @@ Wait for a "yes" / approval before executing Phase 4.
    - **R Package** → *"Run `/r-package-check` to baseline your package structure against CRAN gates."*
    - **Multi-Project Hub** → List the top 3 relevant entry-point skills for their chosen stack.
 
+   **Optional catalog debloat:** If you want to trim skills outside your stack so Antigravity loads a smaller active catalog, run `/manage-skills --status` to review unmatched skills, then `/manage-skills --archive --unmatched --dry-run` (reversible) or `/manage-skills --delete` (permanent) — both keep `GEMINI.md`, `README.md`, links, and pre-commit gates in sync.
+
 ---
 
 ## Output / Report Format
@@ -168,6 +172,7 @@ At completion, output a concise summary table:
 | Git Pre-Commit Hooks | Installed / Skipped | `.githooks/pre-commit` active |
 | Memory Promotion | Monthly / Custom / Manual | Local automation created (enable in Automations dashboard) or manual-only |
 | Feature Discovery | Weekly / Biweekly / Custom / Manual | `feature-discovery.json` seeded; `feature-discovery-digest` automation created (enable in Automations dashboard) or manual-only |
+| Skill Catalog | Preserved | All skills kept active (stack-filtered by `/discover-features`); run `/manage-skills` anytime to archive or debloat |
 | Toolchain Check | Verified | [List active tools ready; note any missing required tools] |
 
 **Recommended Next Step:** Run `/<next-skill>` to begin.
@@ -193,4 +198,5 @@ At completion, output a concise summary table:
 - [`.agents/skills/co-math-init/SKILL.md`](../co-math-init/SKILL.md) — Next-step skill for initializing a theoretical/mathematical proof project.
 - [`.agents/skills/promote-memory/SKILL.md`](../promote-memory/SKILL.md) — Five-critic memory promotion council whose cadence is configured during onboarding.
 - [`.agents/skills/discover-features/SKILL.md`](../discover-features/SKILL.md) — Personalized feature discovery digest whose cadence and stack profile are configured during onboarding.
+- [`.agents/skills/manage-skills/SKILL.md`](../manage-skills/SKILL.md) — Optional post-onboarding skill archiving, restoration, and deletion with automatic pointer and surface-sync updates.
 - [`.agents/references/discipline-cards.md`](../../references/discipline-cards.md) — Field-specific defaults used when calibrating `domain-reviewer.md`.

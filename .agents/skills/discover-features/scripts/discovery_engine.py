@@ -46,14 +46,14 @@ TIER_2 = {
     "scaffold-exercises", "syllabus", "respond-to-eval", "co-math-init",
     "co-math-status", "gemini-math", "codex-math", "proof-readability",
     "latex-econ-model", "grant-proposal", "data-management-plan",
-    "coauthor-brief", "triage-inbox",
+    "coauthor-brief", "triage-inbox", "manage-skills",
 }
 
 SKILL_CATEGORIES: dict[str, set[str]] = {
     "meta-workflow": {
         "checkpoint", "compress-session", "commit", "learn", "promote-memory",
         "issues", "context-status", "permission-check", "new-skill", "coauthor-brief",
-        "triage-inbox", "update-memory",
+        "triage-inbox", "update-memory", "manage-skills",
     },
     "slides": {
         "create-lecture", "compile-latex", "proofread", "qa-quarto", "slide-excellence",

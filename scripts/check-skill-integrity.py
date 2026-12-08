@@ -344,6 +344,7 @@ def check_anchor_resolution() -> list[tuple[str, str, str]]:
         elif root.is_dir():
             mds.extend(root.rglob("*.md"))
     tracked = _tracked()
+    mds = [md for md in mds if not _rel(md).startswith(".agents/archive/")]
     if tracked is not None:
         mds = [md for md in mds if _rel(md) in tracked]
     folded = {t.lower(): t for t in tracked or ()}

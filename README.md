@@ -4,7 +4,7 @@
 [![Changelog](https://img.shields.io/badge/See-CHANGELOG-blue.svg)](CHANGELOG.md)
 [![Contributing](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](.github/CONTRIBUTING.md)
 
-> **Production-Grade Academic Agent Harness.** An integrated multi-agent environment for empirical and theoretical academic research — featuring **138 modular skills**, **24 specialized agents**, **38 rule engines**, **16 lifecycle hooks**, and native **WRDS MCP server** integration.
+> **Production-Grade Academic Agent Harness.** An integrated multi-agent environment for empirical and theoretical academic research — featuring **139 modular skills**, **24 specialized agents**, **38 rule engines**, **16 lifecycle hooks**, and native **WRDS MCP server** integration.
 
 A ready-to-fork foundation for AI-assisted academic research. You describe what you want — from empirical econometric estimation, SEC EDGAR filing extraction, and WRDS database queries to Lean 4 theorem proving, Cochrane-style paper writing, and 7-pass adversarial peer review — and Antigravity plans the approach, orchestrates specialized agents, verifies quality gates, and presents journal-ready deliverables.
 
@@ -194,7 +194,7 @@ This workflow is designed as a **single hub for an entire research program** —
 ## What's Included
 
 <details>
-<summary><strong>24 agents, 138 skills, 38 rules, 16 hooks</strong> (click to expand)</summary>
+<summary><strong>24 agents, 139 skills, 38 rules, 16 hooks</strong> (click to expand)</summary>
 
 ### Agents (`.agents/agents/`)
 
@@ -291,6 +291,7 @@ This workflow is designed as a **single hub for an entire research program** —
 | `/lit-review` | Structured literature search + synthesis with citation extraction, thematic clustering, and gap... |
 | `/lit-review-assistant` | Search, summarize, and synthesize economics literature |
 | `/literature-review` | Conduct comprehensive, systematic literature reviews using multiple academic databases (PubMed, arXiv,... |
+| `/manage-skills` | Archive, restore, or permanently delete unused skills to debloat active context while automatically syncing pointers and gates |
 | `/market-research-reports` | Generate comprehensive market research reports (50+ pages) in the style of top consulting firms (McKinsey,... |
 | `/markitdown` | Convert files and office documents to Markdown. Supports PDF, DOCX, PPTX, XLSX, images (with OCR), audio... |
 | `/math-proof` | Write clear, detailed mathematical proofs for academic papers. Use when |

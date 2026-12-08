@@ -10,6 +10,16 @@ If you have forked this template, see **Upgrading Your Fork** below for pulling 
 
 ---
 
+## [1.2.0] — 2026-12-08
+
+### Added
+
+- **Skill catalog management (`/manage-skills`) & `/onboard` guardrail** — Added `/manage-skills` (`.agents/skills/manage-skills/SKILL.md` + `scripts/skill_manager.py`) to archive unused skills to `.agents/archive/skills/` (reversible, debloating active skill context), restore, or permanently delete them while automatically updating `README.md`, `GEMINI.md`, relative links, counts, and rule `paths:`. Added a non-deletion guardrail and post-onboarding catalog advisory to `/onboard`, and updated `check-links.py`, `check-skill-integrity.py`, and `check-staleness.py` to skip `.agents/archive/`.
+
+**Inventory at release: 139 skills, 24 agents, 38 rules, 16 hooks, 11 gates** (144 cases, seconds to run).
+
+---
+
 ## [1.1.0] — 2026-12-08
 
 ### Added
