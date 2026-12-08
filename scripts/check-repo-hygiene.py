@@ -7,7 +7,7 @@ that were never archived, and archives with no explanation of why they exist.
 
 Exit: 0 clean, 1 hygiene violations, 2 internal error.
 """
-import os, re, sys, subprocess
+import os, posixpath, re, sys, subprocess, unicodedata
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -27,6 +27,7 @@ ROOT_ALLOW = {
     # work with at the root (DESCRIPTION, renv.lock, requirements.txt, a Dockerfile, ...).
     "DESCRIPTION", "NAMESPACE", ".Rbuildignore", "renv.lock", ".Rprofile",
     "requirements.txt", "environment.yml", "uv.lock", "pyproject.toml", "Dockerfile",
+    "AGENTS.md",
 }
 ROOT_ALLOW_DIRS = {
     ".agents", ".git", ".github", ".githooks", ".vscode", "Figures", "Preambles",
@@ -120,17 +121,21 @@ def append_only_violations():
     return out
 
 def tracked():
-    r = subprocess.run(["git", "-C", ROOT, "ls-files"], capture_output=True, text=True)
-    return [f for f in r.stdout.split("\n") if f]
+    r = subprocess.run(["git", "-C", ROOT, "ls-files", "-z"], capture_output=True)
+    return [f for f in r.stdout.decode("utf-8", "surrogateescape").split("\0") if f]
 
 def main():
+    for s in (sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(encoding="utf-8", errors="backslashreplace")
+        except (AttributeError, ValueError):
+            pass
     files = tracked()
     if not files:
         print("check-repo-hygiene: no tracked files (not a git repo?)", file=sys.stderr); return 2
     errs, warns = [], []
 
-    # 1. root clutter — files AND top-level directories (ROOT_ALLOW_DIRS was
-    #    previously dead code; the audit caught that no directory check ran)
+    # 1. root clutter — files AND top-level directories
     top_dirs = {f.split("/",1)[0] for f in files if "/" in f}
     for d in sorted(top_dirs - ROOT_ALLOW_DIRS):
         errs.append(f"{d}/: unexpected top-level directory — add to ROOT_ALLOW_DIRS with a reason, or relocate")
@@ -141,20 +146,17 @@ def main():
                         f"or add it to ROOT_ALLOW in this script with a reason")
 
     # 2. draft / scratch / duplicate naming anywhere
-    NUMBERED_STAGE = re.compile(r'^\d+[-_]')   # 01_explore.R, 02_clean.R — pipeline stages, not drafts
+    NUMBERED_STAGE = re.compile(r'^\d+[-_]')
     tracked_set = set(files)
     for f in files:
-        base = os.path.basename(f)
+        base = posixpath.basename(f)
         if NUMBERED_STAGE.match(base):
             continue
-        # explorations/ is the sandbox BY DESIGN — its own protocol permits
-        # versioned and dated filenames there (exploration-folder-protocol.md).
         if f.startswith("explorations/"):
             continue
-        # sibling-required numbered-duplicate check
         m2 = re.match(r'^(.*) \d+(\.[a-z0-9]+)$', base, re.I)
         if m2:
-            sib = os.path.join(os.path.dirname(f), m2.group(1) + m2.group(2))
+            sib = posixpath.join(posixpath.dirname(f), m2.group(1) + m2.group(2))
             if sib in tracked_set:
                 errs.append(f"{f}: numbered duplicate of {sib} — an accidental copy")
                 continue
@@ -164,13 +166,26 @@ def main():
                 errs.append(f"{f}: {why}")
                 break
 
-    # 3. archive directories must carry a README explaining what is in them and why
+    # 2b. case / Unicode collisions
+    seen, reported = {}, set()
+    for f in files:
+        parts = f.split("/")
+        for i in range(1, len(parts) + 1):
+            p = "/".join(parts[:i])
+            first = seen.setdefault(unicodedata.normalize("NFC", p).casefold(), p)
+            if first != p and (first, p) not in reported:
+                reported.add((first, p))
+                errs.append(f"{p}: differs from {first} only by case (or Unicode normalisation) — "
+                            f"the two collide on a macOS or Windows checkout; rename one")
+
+    # 3. archive directories must carry a README
     for d in ARCHIVE_DIRS:
         full = os.path.join(ROOT, d)
         if not os.path.isdir(full): continue
-        has_content = any(x for x in os.listdir(full) if not x.startswith("."))
-        has_readme = any(os.path.exists(os.path.join(full, n))
-                         for n in ("README.md", "readme.md", "README.txt"))
+        entries = os.listdir(full)
+        has_content = any(x for x in entries if not x.startswith("."))
+        has_readme = any(x.casefold() in ("readme.md", "readme.txt")
+                         and os.path.isfile(os.path.join(full, x)) for x in entries)
         if has_content and not has_readme:
             errs.append(f"{d}/: holds work but has no README — an archive nobody can interpret "
                         f"is indistinguishable from abandoned clutter")

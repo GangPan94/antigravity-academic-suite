@@ -10,6 +10,22 @@ If you have forked this template, see **Upgrading Your Fork** below for pulling 
 
 ---
 
+## [1.1.0] — 2026-12-08
+
+### Added
+
+- **Dirty-tree history guard & verification gate** — Added `.agents/hooks/dirty-tree-guard.py` (refusing `git merge`/`pull`/`rebase` over uncommitted tracked changes; override `ALLOW_DIRTY_MERGE=1`) and `/verify` skill (`.agents/skills/verify/SKILL.md`).
+- **Beamer QA, data inventory & portability suite** — Added `scripts/beamer-qa.py`, `scripts/data-inventory.py`, `scripts/portability-tests.py` (`tests/portability/`) as the 11th gate in `scripts/backtest.sh`, `AGENTS.md`, `templates/triangulation-ledger.md`, and `templates/mcp.example.json`.
+
+### Changed & Fixed
+
+- **Root-of-trust protection & hook hardening** — Extended `.agents/hooks/root-of-trust-guard.py` to protect `.claude/` alongside `.agents/` and `.githooks/`, hardened session, compaction, issue, and claim-reconcile hooks plus `.githooks/pre-commit` for UTF-8 and dual Antigravity/Claude payloads, trimmed `scripts/hook-battery.sh` to 144 active cases, enforced `origin` fork safety in `scripts/file-issue.py`, `/issues`, and `/commit`, and updated `quality_reports/qualification/LEDGER.md`, rules, and references.
+- **Portability & spec-conformance checks** — Demoted `> 500`-line skill checks in `scripts/check-spec-conformance.py` to portability advisories and updated `scripts/check-derived-counts.py` to skip absent surfaces cleanly in downstream forks.
+
+**Inventory at release: 138 skills, 24 agents, 38 rules, 16 hooks, 11 gates** (144 cases, seconds to run).
+
+---
+
 ## [1.0.1] — 2026-12-07
 
 ### Fixed

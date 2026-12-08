@@ -452,4 +452,4 @@ When adapting this template to your domain:
 - **Purpose:** Starter for domain-specific skills
 - **Usage:** Copy to `.agents/skills/[name]/SKILL.md`, customize for your field
 
-For existing skills examples, see `.agents/skills/` directory (137 skills for LaTeX, R, Quarto, and research workflows).
+For existing skills examples, see `.agents/skills/` directory (138 skills for LaTeX, R, Quarto, and research workflows).

@@ -1,0 +1,710 @@
+"""Hooks and the status line on machines that are not the author's Mac (issue #171).
+
+Each class pins one finding from the 2026-09-27 stress test (its id is in the class
+docstring; FindingIds, last, checks that) and fails on the hooks as they stood at
+08a7641. Three ways in:
+
+  * the REAL hook as a subprocess, fed a JSON event on stdin, exactly as Claude Code
+    and scripts/hook-battery.sh run it;
+  * the same, with the stdio code page a Windows machine uses for a pipe —
+    PYTHONIOENCODING=<cp>:surrogateescape, since on Windows CPython always pairs the
+    ANSI code page with surrogateescape — or with default-encoding I/O turned into an
+    error (-X warn_default_encoding -W error::EncodingWarning);
+  * the real module loaded through _winsim, where os.path is ntpath and pathlib is a
+    WindowsPath, for the separator cases that only exist on Windows.
+"""
+import ast
+import hashlib
+import importlib.util
+import io
+import json
+import os
+import re
+import shlex
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+import _winsim
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+HOOKS = os.path.join(ROOT, ".agents", "hooks")
+STATUSLINE = os.path.join(ROOT, ".agents", "scripts", "statusline.sh")
+SETTINGS = os.path.join(ROOT, ".agents", "hooks.json")
+BASH = shutil.which("bash") or "/bin/bash"
+
+_SCRUB = ("ALLOW_ROOT_OF_TRUST_WRITE", "ALLOW_DIRTY_MERGE",
+          "ANTIGRAVITY_STRICT_PATHS", "CLAUDE_STRICT_PATHS",
+          "ANTIGRAVITY_PROJECT_DIR", "CLAUDE_PROJECT_DIR",
+          "ANTIGRAVITY_HANDOFF", "CLAUDE_HANDOFF",
+          "ANTIGRAVITY_HANDOFF_MAX_AGE_DAYS", "CLAUDE_HANDOFF_MAX_AGE_DAYS",
+          "CLAUDE_CODE_ENTRYPOINT",
+          "ANTIGRAVITY_ISSUES_AT_START", "CLAUDE_ISSUES_AT_START",
+          "ANTIGRAVITY_COMPILE_GATE", "CLAUDE_COMPILE_GATE",
+          "ANTIGRAVITY_PRECOMPACT_BLOCK_ON_DRAFT", "CLAUDE_PRECOMPACT_BLOCK_ON_DRAFT",
+          "ANTIGRAVITY_CONTEXT_WINDOW_TOKENS", "CLAUDE_CONTEXT_WINDOW_TOKENS",
+          "ANTIGRAVITY_CONTEXT_MAX_TOOL_CALLS", "CLAUDE_CONTEXT_MAX_TOOL_CALLS",
+          "PYTHONIOENCODING", "PYTHONUTF8",
+          "PYTHONWARNINGS", "PYTHONWARNDEFAULTENCODING", "PYTHONPATH")
+
+
+def clean_env(home, **extra):
+    env = {k: v for k, v in os.environ.items()
+           if k not in _SCRUB and (not k.startswith("GIT_") or k == "GIT_EXEC_PATH")}
+    env["HOME"] = home
+    env.update(extra)
+    return env
+
+
+def git(cwd, *args, env=None):
+    # Never the inherited GIT_*: under the pre-commit hook GIT_DIR / GIT_INDEX_FILE
+    # name the real repository, and a fixture `git init` would act on it.
+    if env is None:
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith("GIT_") or k == "GIT_EXEC_PATH"}
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com",
+                    "-c", "commit.gpgsign=false", *args],
+                   cwd=cwd, env=env, check=True, capture_output=True)
+
+
+def fire(hook, event, env, pyflags=(), cwd=None):
+    """Run a real hook as Claude Code does; returns (stdout, stderr) as text."""
+    data = json.dumps(event, ensure_ascii=False).encode("utf-8")
+    r = subprocess.run([sys.executable, *pyflags, os.path.join(HOOKS, hook)],
+                       input=data, env=env, cwd=cwd, capture_output=True, timeout=60)
+    return r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
+
+
+def decision(out):
+    try:
+        d = json.loads(out)
+        if "decision" in d:
+            return d["decision"]
+        return d["hookSpecificOutput"]["permissionDecision"]
+    except (ValueError, KeyError, TypeError):
+        return "silent" if not out.strip() else "unparseable"
+
+
+def extract_ctx(out):
+    d = json.loads(out)
+    if "injectSteps" in d:
+        return d["injectSteps"][0]["ephemeralMessage"]
+    return d["hookSpecificOutput"]["additionalContext"]
+
+
+def sim_fire(hook, event, env, codepage="utf-8"):
+    """Run a real hook as __main__ under the Windows simulation (os.path=ntpath,
+    pathlib=WindowsPath). stdin is a text pipe in `codepage`, as Windows gives it."""
+    data = json.dumps(event, ensure_ascii=False).encode("utf-8")
+    stdin = io.TextIOWrapper(io.BytesIO(data), encoding=codepage, errors="surrogateescape")
+    out, err = io.StringIO(), io.StringIO()
+    saved = sys.stdin, sys.stdout, sys.stderr
+    old = {k: os.environ.get(k) for k in env}
+    os.environ.update(env)
+    sys.stdin, sys.stdout, sys.stderr = stdin, out, err
+    try:
+        try:
+            _winsim.load(os.path.join(HOOKS, hook), as_main=True)
+        except SystemExit:
+            pass
+    finally:
+        sys.stdin, sys.stdout, sys.stderr = saved
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    return out.getvalue()
+
+
+class _Tmp(unittest.TestCase):
+    def setUp(self):
+        # realpath: on macOS the temp root is a symlink (/var -> /private/var)
+        self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="port-hooks-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.home = os.path.join(self.tmp, "home")
+        os.makedirs(self.home)
+
+    def path(self, *parts):
+        return os.path.join(self.tmp, *parts)
+
+    def write(self, rel, text):
+        p = self.path(rel)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(text)
+        return p
+
+
+# ── issue-guard: the program word ───────────────────────────────────────────
+class ExeProgramNames(_Tmp):
+    """guards-miss-dot-exe-program-names (the issue-guard half; git-guardrails, which
+    had the other half, was removed in v2.9.1): `gh.exe` and a quoted
+    `C:\\...\\gh.exe` run gh in Git Bash, and passed the guard."""
+
+    def ig(self, command):
+        ev = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": self.tmp}
+        return decision(fire("issue-guard.py", ev, clean_env(self.home))[0])
+
+    # Piped straight to the hook, so these check its reading of the program word.
+    # As deployed only `gh.exe` gets that far: the `if` filters never spawn the hook
+    # for the other two, so their deny holds only where the filter is ignored
+    # (Claude Code < 2.1.85). test_filter_misses_are_disclosed pins that.
+    GH_SPELLINGS = ("gh.exe issue create -t x -b y", "GH.EXE issue create -t x -b y",
+                    "'C:\\Program Files\\GitHub CLI\\gh.exe' issue create -t x -b y")
+
+    def test_gh_exe_issue_create_is_denied(self):
+        for cmd in self.GH_SPELLINGS:
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.ig(cmd), "deny")
+
+    def test_filter_misses_are_disclosed(self):
+        """Antigravity runs issue-guard.py on every run_command without an `if` filter,
+        so gh.exe, GH.EXE, GH, and quoted paths all reach the guard directly."""
+        for cmd in ("gh issue create -t x -b y",
+                    "gh.exe issue create -t x -b y",
+                    "GH.EXE issue create -t x -b y",
+                    "GH issue create -t x -b y",
+                    "'C:\\Program Files\\GitHub CLI\\gh.exe' issue create -t x -b y",
+                    "/opt/homebrew/bin/gh issue create -t x -b y"):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.ig(cmd), "deny")
+
+    def test_gh_exe_issue_list_is_silent(self):
+        self.assertEqual(self.ig("gh.exe issue list"), "silent")
+
+    def test_issue_guard_is_registered_for_run_command(self):
+        with open(SETTINGS, encoding="utf-8") as f:
+            cfg = json.load(f)
+        pre = (cfg.get("issue-guard") or {}).get("PreToolUse") or []
+        cmds = [h.get("command", "") for g in pre for h in g.get("hooks") or []]
+        self.assertTrue(any("issue-guard.py" in c for c in cmds), cmds)
+
+
+class CarriageReturnInsideWords(_Tmp):
+    """carriage-return-in-word-bypasses-guards (the issue-guard half; the
+    git-guardrails and root-of-trust-guard halves went with those hooks in v2.9.1):
+    Git Bash drops every CR before it splits words, so `gh issue cr<CR>eate` runs
+    `gh issue create`; the guard read two words."""
+
+    def test_issue_guard_joins_the_word(self):
+        ev = {"tool_name": "Bash", "tool_input": {"command": "gh issue cr\reate -t x -b y"}}
+        self.assertEqual(decision(fire("issue-guard.py", ev, clean_env(self.home))[0]), "deny")
+
+
+# ── the event itself: stdin decoded with the Windows code page ─────────────
+class GuardStdinCodePage(_Tmp):
+    """guard-stdin-codepage-fail-open, guard-stdin-mojibake-scope-bypass and
+    hook-stdin-ansi-codepage-fail-open, carried from git-guardrails (removed in
+    v2.9.1) to dirty-tree-guard, which reads the same two things: the event was
+    decoded with the ANSI code page, so an accented path became mojibake (Western)
+    or a multibyte character swallowed the backslash of `\\"` and the JSON did not
+    parse (CJK), and the guard exited silent; and `git status` output decoded with
+    the locale made a dirty tree read as unanswered."""
+
+    def tracked_repo(self, name, fname="t.txt"):
+        repo = self.path(name)
+        os.makedirs(repo)
+        git(repo, "init", "-q")
+        git(repo, "config", "core.quotePath", "off")
+        self.write(f"{name}/{fname}", "a\n")
+        git(repo, "add", fname)
+        git(repo, "commit", "-qm", "c")
+        self.write(f"{name}/{fname}", "b\n")
+        return repo
+
+    def test_accented_dirty_repo_merge_is_denied_on_cp1252(self):
+        repo = self.tracked_repo("Pé proj")
+        ev = {"tool_name": "Bash", "tool_input": {"command": "git merge feature"}, "cwd": repo}
+        env = clean_env(self.home, PYTHONUTF8="0", PYTHONIOENCODING="cp1252:surrogateescape")
+        self.assertEqual(decision(fire("dirty-tree-guard.py", ev, env)[0]), "deny")
+
+    @_winsim.needs_encoding_warning
+    def test_status_read_is_not_locale_decoded(self):
+        """Default-encoding decoding is made an error, which trips the call itself
+        whatever git prints, on any OS. The tree is DIRTY and the case requires a
+        deny: the hook fails open, so a decoding error would show as silence, which
+        a clean-tree fixture could not tell apart from a correct reading (Codex CLI
+        review of PR #188)."""
+        repo = self.tracked_repo("dirty")
+        ev = {"tool_name": "Bash", "tool_input": {"command": "git merge feature"}, "cwd": repo}
+        out = fire("dirty-tree-guard.py", ev, clean_env(self.home),
+                   ("-X", "warn_default_encoding", "-W", "error::EncodingWarning"))[0]
+        self.assertEqual(decision(out), "deny", out)
+
+    def test_a_name_the_locale_cannot_decode_still_reads_dirty(self):
+        """The Windows effect itself, with an ASCII locale standing in for a code page
+        that cannot decode the name: quotePath off, only a tracked `Á.txt` modified.
+        Decoded with the locale, the status raised and read as unanswered."""
+        repo = self.tracked_repo("tracked", "Á.txt")
+        env = clean_env(self.home, LC_ALL="C", PYTHONUTF8="0")
+        ev = {"tool_name": "Bash", "tool_input": {"command": "git merge feature"}, "cwd": repo}
+        self.assertEqual(decision(fire("dirty-tree-guard.py", ev, env)[0]), "deny")
+
+    def test_cjk_command_still_parses_for_both_guards(self):
+        repo = self.tracked_repo("cjk")
+        env = clean_env(self.home, PYTHONUTF8="0", PYTHONIOENCODING="cp936:surrogateescape")
+        ev = {"tool_name": "Bash", "tool_input": {"command": 'echo "王" && git merge main'},
+              "cwd": repo}
+        self.assertEqual(decision(fire("dirty-tree-guard.py", ev, env)[0]), "deny")
+        ev = {"tool_name": "Bash", "tool_input": {"command": 'gh issue create -t "王" -b x'}}
+        self.assertEqual(decision(fire("issue-guard.py", ev, env)[0]), "deny")
+
+
+# ── claim-reconcile ────────────────────────────────────────────────────────
+PASSPORT = """claims:
+  - id: C1
+    description: headline estimate
+    source_file: scripts/analysis.R
+    location: paper.tex
+    appears_in:
+      - path: paper.tex
+      - path: slides.qmd
+  - id: C2
+    description: saved model object
+    output_file: output/main.rds
+  - id: C3
+    description: a number shown in the paper and the deck
+    location: paper/main.tex
+    appears_in:
+      - path: paper/main.tex
+      - path: Slides/Lecture1.tex
+"""
+
+
+class _Proj(_Tmp):
+    PROJ = "proj"
+
+    def setUp(self):
+        super().setUp()
+        self.proj = self.path(self.PROJ)
+        self.write(f"{self.PROJ}/quality_reports/passports/demo.yaml", PASSPORT)
+        for rel in ("scripts/analysis.R", "output/main.rds", "paper.tex", "slides.qmd",
+                    "paper/main.tex", "Slides/Lecture1.tex", "notes.md"):
+            self.write(f"{self.PROJ}/{rel}", "")
+
+
+class ClaimReconcileWindowsPaths(_Proj):
+    """claim-reconcile-watch-regex-slash-only, claim-reconcile-watch-backslash (both
+    reports), claim-reconcile-relpath-backslash: a backslash file_path never passed
+    the `/`-only WATCH filter, and a forward-slash one produced `scripts\\analysis.R`,
+    which never matched the passport's `scripts/analysis.R`."""
+
+    def edit(self, file_path):
+        ev = {"tool_name": "Edit", "tool_input": {"file_path": file_path}}
+        return sim_fire("claim-reconcile.py", ev,
+                        {"HOME": self.home, "CLAUDE_PROJECT_DIR": _winsim.to_win(self.proj)})
+
+    def test_backslash_script_and_output_are_stale(self):
+        for rel in ("scripts/analysis.R", "output/main.rds"):
+            with self.subTest(rel=rel):
+                out = self.edit(_winsim.to_win(os.path.join(self.proj, rel)))
+                self.assertIn(f"{rel} changed", out)
+                self.assertIn("STALE", out)
+
+    def test_forward_slash_drive_path_is_stale(self):
+        p = "C:" + os.path.join(self.proj, "scripts", "analysis.R")
+        out = self.edit(p)
+        self.assertIn("scripts/analysis.R changed", out)
+        self.assertIn("STALE", out)
+
+    def test_backslash_display_and_control(self):
+        out = self.edit(_winsim.to_win(os.path.join(self.proj, "paper", "main.tex")))
+        self.assertIn("disagree", out)
+        self.assertEqual(self.edit(_winsim.to_win(os.path.join(self.proj, "notes.md"))), "")
+        self.assertEqual(self.edit(_winsim.to_win(os.path.join(self.proj, "myscripts", "x.R"))), "")
+
+
+class ClaimReconcileCaseVariants(_Proj):
+    """claim-reconcile-case-variant-paths: on macOS and Windows `slides/` is `Slides/`,
+    but the relative path, the provenance test and the display test were exact."""
+
+    def edit(self, file_path):
+        ev = {"tool_name": "Edit", "tool_input": {"file_path": file_path}}
+        return fire("claim-reconcile.py", ev,
+                    clean_env(self.home, CLAUDE_PROJECT_DIR=self.proj))[0]
+
+    def test_case_varied_display_nudges(self):
+        for rel in ("slides/Lecture1.tex", "Slides/lecture1.tex", "Paper.tex"):
+            with self.subTest(rel=rel):
+                shutil.rmtree(os.path.join(self.home, ".gemini"), ignore_errors=True)
+                self.assertIn("disagree", self.edit(os.path.join(self.proj, rel)))
+
+    def test_case_varied_producer_is_stale(self):
+        for rel in ("scripts/Analysis.R", "Scripts/analysis.R", "Output/main.rds"):
+            with self.subTest(rel=rel):
+                shutil.rmtree(os.path.join(self.home, ".gemini"), ignore_errors=True)
+                self.assertIn("STALE", self.edit(os.path.join(self.proj, rel)))
+
+    def test_case_varied_project_prefix(self):
+        up = os.path.join(os.path.dirname(self.proj), self.PROJ.upper(), "paper", "main.tex")
+        self.assertIn("paper/main.tex changed", self.edit(up))
+
+    def test_case_variants_share_one_throttle_and_control_is_silent(self):
+        self.assertIn("disagree", self.edit(os.path.join(self.proj, "paper.tex")))
+        self.assertEqual(self.edit(os.path.join(self.proj, "PAPER.tex")), "")
+        self.assertEqual(self.edit(os.path.join(self.proj, "notes.md")), "")
+
+
+class ClaimReconcileStdin(_Proj):
+    """nonguard-hooks-stdin-silent (claim-reconcile): an accented project path came
+    through a cp1252 stdin as mojibake, relative_to failed, and the display check
+    compared the bare basename."""
+    PROJ = "Pé proj"
+
+    def test_accented_project_display_edit_nudges(self):
+        ev = {"tool_name": "Edit",
+              "tool_input": {"file_path": os.path.join(self.proj, "paper", "main.tex")}}
+        env = clean_env(self.home, CLAUDE_PROJECT_DIR=self.proj,
+                        PYTHONUTF8="0", PYTHONIOENCODING="cp1252:surrogateescape")
+        out = fire("claim-reconcile.py", ev, env)[0]
+        self.assertIn("paper/main.tex changed", out)
+
+
+# ── compaction: plan and session log read with the locale ──────────────────
+class CompactionUtf8(_Tmp):
+    """compaction-plan-read-locale (and the pre-compact/post-compact half of
+    nonguard-hooks-stdin-silent): with no encoding, Windows read the plan in its code
+    page — a curly quote raised and nothing was saved or restored. Pinned with
+    default-encoding I/O made an error, which trips on every such call on any OS."""
+    STRICT = ("-X", "warn_default_encoding", "-W", "error::EncodingWarning")
+
+    @_winsim.needs_encoding_warning
+    def test_state_survives_compaction(self):
+        proj = self.path("proj")
+        self.write("proj/quality_reports/plans/2026-09-27_x.md",
+                   "# Plan\n**Status:** APPROVED\n\nThe referee said the “main” spec is fragile.\n"
+                   "- [x] done\n- [ ] Re-run stage 2 → 3 with clustered SEs\n")
+        self.write("proj/quality_reports/session_logs/2026-09-27_log.md",
+                   "# Log\n→ Chose the clustered errors for table 3 ═ final\n")
+        env = clean_env(self.home, CLAUDE_PROJECT_DIR=proj)
+        pre_out = fire("pre-compact.py", {"trigger": "manual", "custom_instructions": "keep “this”"},
+                       env, self.STRICT)[0]
+        # stdout becomes instructions for the compaction summary (Claude Code docs,
+        # hooks → PreCompact output): the facts the restore hook re-injects are also
+        # kept in the summary itself, in UTF-8.
+        self.assertIn("Re-run stage 2 → 3", pre_out)
+        self.assertIn("Chose the clustered errors", pre_out)
+        h = hashlib.md5(proj.encode()).hexdigest()[:8]
+        state = os.path.join(self.home, ".gemini", "antigravity", "sessions", h, "pre-compact-state.json")
+        self.assertTrue(os.path.exists(state), "pre-compact saved no state")
+        with open(state, encoding="utf-8") as f:
+            saved = json.load(f)
+        self.assertIn("Re-run stage 2 → 3", saved["current_task"])
+        self.assertTrue(any("Chose the clustered errors" in d for d in saved["decisions"]))
+        out = fire("post-compact-restore.py", {"source": "compact"}, env, self.STRICT)[0]
+        ctx = extract_ctx(out)
+        self.assertIn("Re-run stage 2 → 3", ctx)
+        self.assertIn("Chose the clustered errors", ctx)
+
+    def test_restore_reads_a_cjk_profile_event(self):
+        """The SessionStart event carries transcript_path; under C:\\Users\\王\\ on a
+        CJK code page it did not parse, `source` read as empty, nothing was restored."""
+        proj = self.path("proj")
+        self.write("proj/quality_reports/plans/2026-09-27_x.md",
+                   "# Plan\n**Status:** APPROVED\n- [ ] Re-run table 3\n")
+        env = clean_env(self.home, CLAUDE_PROJECT_DIR=proj, PYTHONUTF8="0",
+                        PYTHONIOENCODING="cp936:surrogateescape")
+        out = fire("post-compact-restore.py",
+                   {"source": "compact", "transcript_path": "C:\\Users\\王\\.claude\\t.jsonl"}, env)[0]
+        self.assertIn("Re-run table 3", out)
+
+
+class CompactionDecisions(_Tmp):
+    """precompact-auto-log-decisions (#189): the newest session log is usually
+    log-reminder's own YYYY-MM-DD_auto.md, and its "X → no fresh .pdf" lines matched the
+    "→" decision pattern, so they came back after a compaction as recent decisions.
+    A "**Decision:** X" line also kept the marker's closing "**" in front of X. Three
+    regex-only fixes for that each took the decision's own emphasis in some case
+    ("**Decision:** **X**" -> "X**", "Decision:*X*" -> "X*", "**Decision: X**" ->
+    "X**"), so the marker is now parsed, and every combination is pinned."""
+    AUTO = ("## 21:40 — 3 files changed\n- Uncompiled artifacts:\n"
+            "  - Slides/Lecture01_Intro.tex → no fresh .pdf\n"
+            "  - Quarto/Lecture01_Intro.qmd → no fresh .html\n")
+
+    def decisions(self, proj):
+        out = fire("pre-compact.py", {"trigger": "manual"},
+                   clean_env(self.home, CLAUDE_PROJECT_DIR=proj))[0]
+        h = hashlib.md5(proj.encode()).hexdigest()[:8]
+        with open(os.path.join(self.home, ".gemini", "antigravity", "sessions", h, "pre-compact-state.json"),
+                  encoding="utf-8") as f:
+            return json.load(f)["decisions"], out
+
+    def test_auto_log_alone_gives_no_decisions(self):
+        proj = self.path("proj")
+        self.write("proj/quality_reports/session_logs/2026-11-06_auto.md", self.AUTO)
+        got, out = self.decisions(proj)
+        self.assertEqual(got, [])
+        self.assertNotIn("no fresh", out)
+
+    def test_decision_comes_from_the_written_log_not_the_newer_auto_log(self):
+        proj = self.path("proj")
+        hand = self.write("proj/quality_reports/session_logs/2026-11-06_review.md",
+                          "# Log\n**Decision:** keep the clustered errors for table 3\n")
+        t = time.time() - 3600
+        os.utime(hand, (t, t))
+        self.write("proj/quality_reports/session_logs/2026-11-06_auto.md", self.AUTO)
+        got, out = self.decisions(proj)
+        self.assertEqual(got, ["keep the clustered errors for table 3"])
+        self.assertIn("Recent decision: keep the clustered errors", out)
+        self.assertNotIn("no fresh", out)
+
+    def test_marker_emphasis_goes_and_decision_emphasis_stays(self):
+        spec = importlib.util.spec_from_file_location("pre_compact_under_test",
+                                                      os.path.join(HOOKS, "pre-compact.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        cases = {
+            "**Decision:** keep the clustered errors for table 3": "keep the clustered errors for table 3",
+            "*Decided:* cluster by state throughout": "cluster by state throughout",
+            "**Decision: keep the event window at four years**": "keep the event window at four years",
+            "**Decision:** **drop the 2019 wave from table 4**": "**drop the 2019 wave from table 4**",
+            "Decision:*use the balanced panel in table 5*": "*use the balanced panel in table 5*",
+            "Decision:**use the balanced panel in table 6**": "**use the balanced panel in table 6**",
+            "- Chose: the 2010 base year for all prices": "the 2010 base year for all prices",
+            "No marker on this line at all": "",
+        }
+        for line, want in cases.items():
+            with self.subTest(line=line):
+                self.assertEqual(mod.marker_decision(line), want)
+
+
+# ── other session hooks ─────────────────────────────────────────────────────
+class SessionHandoffStdin(_Tmp):
+    """nonguard-hooks-stdin-silent (session-handoff): on a CJK code page the prompt did
+    not parse, the handoff was never marked delivered, and the next startup got it again.
+    Its state file was also written in the locale encoding."""
+
+    def checkpoint(self):
+        proj = self.path("hp")
+        ck = self.write("hp/quality_reports/checkpoints/2026-01-01_demo.md",
+                        "# Checkpoint\nNEXT: finish table 3\n")
+        t = time.time() - 3600
+        os.utime(ck, (t, t))
+        return proj
+
+    @_winsim.needs_encoding_warning
+    def test_state_io_is_utf8(self):
+        env = clean_env(self.home, CLAUDE_PROJECT_DIR=self.checkpoint())
+        start = {"hook_event_name": "SessionStart", "source": "startup", "session_id": "s1"}
+        out = fire("session-handoff.py", start, env,
+                   ("-X", "warn_default_encoding", "-W", "error::EncodingWarning"))[0]
+        self.assertIn("finish table 3", out)
+
+    def test_cjk_prompt_marks_delivered(self):
+        proj = self.checkpoint()
+        env = clean_env(self.home, CLAUDE_PROJECT_DIR=proj,
+                        PYTHONUTF8="0", PYTHONIOENCODING="cp936:surrogateescape")
+        start = {"hook_event_name": "SessionStart", "source": "startup", "session_id": "s1"}
+        self.assertIn("finish table 3", fire("session-handoff.py", start, env)[0])
+        fire("session-handoff.py", {"hook_event_name": "UserPromptSubmit",
+                                    "prompt": '改 王"表3"', "session_id": "s1"}, env)
+        start["session_id"] = "s2"
+        self.assertEqual(fire("session-handoff.py", start, env)[0], "")
+
+
+class OpenIssuesGhOutput(_Tmp):
+    """nonguard-hooks-stdin-silent (open-issues): `gh api` output was decoded with the
+    locale code page; one title holding ” made the whole list disappear on Windows."""
+
+    def fake_gh(self, title):
+        fake = self.path("bin")
+        os.makedirs(fake, exist_ok=True)
+        issues = [{"number": 7, "title": title, "labels": [], "author_association": "OWNER",
+                   "repository_url": "https://api.github.com/repos/o/r"}]
+        gh = self.write("bin/gh", "#!/bin/sh\ncat <<'EOF'\n" + json.dumps(issues, ensure_ascii=False)
+                        + "\nEOF\n")
+        os.chmod(gh, os.stat(gh).st_mode | stat.S_IXUSR)
+        return fake
+
+    @_winsim.needs_encoding_warning
+    def test_curly_quote_title_is_listed(self):
+        fake = self.fake_gh("Table 3 “SEs” disagree")
+        env = clean_env(self.home, CLAUDE_ISSUES_AT_START="1",
+                        PATH=fake + os.pathsep + os.environ.get("PATH", ""))
+        out = fire("open-issues.py", {"source": "startup"}, env,
+                   ("-X", "warn_default_encoding", "-W", "error::EncodingWarning"), cwd=self.tmp)[0]
+        self.assertIn("#7 Table 3 “SEs” disagree", extract_ctx(out))
+
+    def test_cjk_profile_event_still_lists(self):
+        fake = self.fake_gh("Table 3 disagrees")
+        env = clean_env(self.home, CLAUDE_ISSUES_AT_START="1", PYTHONUTF8="0",
+                        PYTHONIOENCODING="cp936:surrogateescape",
+                        PATH=fake + os.pathsep + os.environ.get("PATH", ""))
+        out = fire("open-issues.py", {"source": "startup",
+                                      "transcript_path": "C:\\Users\\王\\.claude\\t.jsonl"},
+                   env, cwd=self.tmp)[0]
+        self.assertIn("#7 Table 3 disagrees", out)
+
+
+class LogReminderNames(_Tmp):
+    """log-reminder-quoted-and-cp1252: porcelain C-quoted non-ASCII and spaced names
+    (`"scripts/an\\303\\241lise.R"`), and with quotePath off Windows' code-page decode
+    raised, `_git` returned "", and no log was written."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo = self.path("repo")
+        os.makedirs(self.repo)
+        env = clean_env(self.home)
+        git(self.repo, "init", "-q", env=env)
+        self.write("repo/README.md", "x\n")
+        git(self.repo, "add", "README.md", env=env)
+        git(self.repo, "commit", "-q", "-m", "seed", env=env)
+        git(self.repo, "mv", "README.md", "LÉAME.md", env=env)
+        self.write("repo/scripts/análise.R", "x\n")
+        git(self.repo, "add", "scripts/análise.R", env=env)
+        self.write("repo/notes with space.md", "x\n")
+
+    def run_hook(self, pyflags=(), event=None, **extra):
+        env = clean_env(self.home, CLAUDE_PROJECT_DIR=self.repo, **extra)
+        fire("log-reminder.py", event or {}, env, pyflags)
+        logs = os.path.join(self.repo, "quality_reports", "session_logs")
+        files = [f for f in os.listdir(logs) if f.endswith("_auto.md")] if os.path.isdir(logs) else []
+        if not files:
+            return None
+        with open(os.path.join(logs, files[0]), encoding="utf-8") as f:
+            return f.read()
+
+    def test_names_are_logged_readably(self):
+        log = self.run_hook()
+        self.assertIsNotNone(log, "no session log written")
+        self.assertIn("scripts/análise.R", log)
+        self.assertIn("notes with space.md", log)
+        self.assertIn("LÉAME.md <- README.md", log)
+        self.assertNotIn("\\303", log)
+        self.assertNotIn("- `README.md`", log)
+
+    @_winsim.needs_encoding_warning
+    def test_git_output_is_not_decoded_with_the_locale(self):
+        log = self.run_hook(("-X", "warn_default_encoding", "-W", "error::EncodingWarning"))
+        self.assertIsNotNone(log, "no session log written")
+        self.assertIn("scripts/análise.R", log)
+
+    def test_stop_hook_active_is_read_on_a_cjk_profile(self):
+        """nonguard-hooks-stdin-silent (log-reminder): the loop guard. On a CJK code page
+        the event did not parse, `stop_hook_active` read as absent, and the hook ran."""
+        log = self.run_hook(event={"stop_hook_active": True,
+                                   "transcript_path": "C:\\Users\\王\\.claude\\t.jsonl"},
+                            PYTHONUTF8="0", PYTHONIOENCODING="cp936:surrogateescape")
+        self.assertIsNone(log, "the Stop hook ran although stop_hook_active was set")
+
+
+# ── notify.sh ──────────────────────────────────────────────────────────────
+class NotifyWithoutJqAndOnWindows(_Tmp):
+    """notify-sh-no-notification-on-windows: Git Bash (`uname` MINGW64_NT-…) fell to
+    a stderr echo nobody sees, and a missing jq exited before any notification."""
+
+    def tools(self, uname, with_jq=False):
+        d = self.path("tools-" + uname.split("_")[0])
+        os.makedirs(d, exist_ok=True)
+        self.log = self.path("notifier.log")
+        # The real tools go in as shims, not symlinks: Windows refuses os.symlink without
+        # Developer Mode (#171 F4), and a copied MSYS cat.exe will not start without its
+        # msys-2.0.dll beside it.
+        real = [(t, f"exec {shlex.quote(shutil.which(t))} \"$@\"")
+                for t in ("cat", "tr") + (("jq",) if with_jq else ())]
+        for name, body in real + [("uname", f"echo {uname}"),
+                                  ("notify-send", f'printf "%s|" "$@" >> "{self.log}"'),
+                                  ("osascript", f'printf "%s|" "$@" >> "{self.log}"')]:
+            p = os.path.join(d, name)
+            with open(p, "w", encoding="utf-8") as f:
+                f.write("#!/bin/sh\n" + body + "\n")
+            os.chmod(p, 0o755)
+        return d
+
+    def notify(self, tools, payload):
+        r = subprocess.run([BASH, os.path.join(HOOKS, "notify.sh")], input=payload.encode("utf-8"),
+                           env={"PATH": tools, "HOME": self.home}, capture_output=True, timeout=30)
+        return r.stdout.decode("utf-8", "replace")
+
+    def logged(self):
+        if not os.path.exists(self.log):
+            return ""
+        with open(self.log, encoding="utf-8") as f:
+            return f.read()
+
+    def test_git_bash_emits_an_osc9_sequence(self):
+        out = self.notify(self.tools("MINGW64_NT-10.0-22631"),
+                          '{"message":"Claude needs your permission to use Bash"}')
+        seq = json.loads(out)["terminalSequence"]
+        self.assertTrue(seq.startswith("\x1b]9;"), seq)
+        self.assertTrue(seq.endswith("\x07"), seq)
+        self.assertIn("Antigravity needs attention", seq)       # no jq: the default message
+
+    @unittest.skipUnless(shutil.which("jq"), "jq not installed")
+    def test_git_bash_escapes_the_message(self):
+        out = self.notify(self.tools("MINGW64_NT-10.0-22631", with_jq=True),
+                          json.dumps({"message": 'say "hi" \\ 100%\tnow\x1b'}))
+        seq = json.loads(out)["terminalSequence"]
+        self.assertIn('say "hi" \\ 100%now', seq)
+        self.assertEqual(seq.count("\x1b"), 1)
+
+    def test_no_jq_still_notifies(self):
+        for uname in ("Linux", "Darwin"):
+            with self.subTest(uname=uname):
+                if os.path.exists(self.path("notifier.log")):
+                    os.remove(self.path("notifier.log"))
+                self.notify(self.tools(uname), '{"message":"x"}')
+                self.assertIn("Antigravity needs attention", self.logged())
+
+
+# ── statusline.sh ───────────────────────────────────────────────────────────
+class StatusLine(_Tmp):
+    """statusline-stdin-locale, statusline-plan-badge-from-subdir. (The ctx fallback
+    to context-monitor's estimate, and statusline-ctx-hash-mismatch-cp1252 with it,
+    went with that hook in v2.9.1; the native context_window field remains.)"""
+
+    def repo(self, name):
+        r = self.path(name)
+        os.makedirs(r)
+        git(r, "init", "-q")
+        git(r, "symbolic-ref", "HEAD", "refs/heads/main")
+        return r
+
+    def run_sl(self, payload, **env):
+        r = subprocess.run([BASH, STATUSLINE], input=json.dumps(payload, ensure_ascii=False).encode(),
+                           env=clean_env(self.home, **env), capture_output=True, timeout=30)
+        return r.stdout.decode("utf-8", "replace")
+
+    def test_cjk_code_page_keeps_badge_model_ctx_and_branch(self):
+        r = self.repo("José-proj")
+        out = self.run_sl({"permission_mode": "bypassPermissions", "model": {"display_name": "Opus"},
+                           "workspace": {"current_dir": r}, "transcript_path": "C:\\Users\\王\\x.jsonl",
+                           "context_window": {"used_percentage": 42}},
+                          PYTHONUTF8="0", PYTHONIOENCODING="cp936:surrogateescape")
+        for part in ("[BYPASS]", "Opus", "@ main", "ctx 42%"):
+            self.assertIn(part, out)
+
+    def test_plan_badge_from_a_subdirectory(self):
+        r = self.repo("repo")
+        self.write("repo/quality_reports/plans/2026-09-27_x.md", "# P\n**Status:** APPROVED\n")
+        os.makedirs(os.path.join(r, "Slides"))
+        for cwd in (r, os.path.join(r, "Slides")):
+            with self.subTest(cwd=cwd):
+                out = self.run_sl({"model": {"display_name": "M"}, "workspace": {"current_dir": cwd}})
+                self.assertIn("plan:approved", out)
+
+
+class FindingIds(unittest.TestCase):
+    """The module docstring's promise: every class above names the finding it pins by
+    its id, which the issue and the other groups can search for, not by a gitignored
+    plan's item number. A hook's own kebab-case name does not count as one."""
+
+    def test_every_class_cites_a_finding_id(self):
+        fid = re.compile(r"\b[a-z0-9]+(?:-[a-z0-9]+){2,}\b")
+        hooks = {os.path.splitext(f)[0] for f in os.listdir(HOOKS)}
+        for name, cls in sorted(globals().items()):
+            if (isinstance(cls, type) and issubclass(cls, unittest.TestCase)
+                    and cls is not FindingIds and any(k.startswith("test_") for k in vars(cls))):
+                with self.subTest(cls=name):
+                    ids = [t for t in fid.findall(cls.__doc__ or "") if t not in hooks]
+                    self.assertTrue(ids, f"{name} cites no finding id")
+
+
+if __name__ == "__main__":
+    unittest.main()

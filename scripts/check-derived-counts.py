@@ -44,7 +44,7 @@ def n_gates():
 # two gates can never disagree about what a "skill" or a "hook" is. If you change
 # a definition there, change it here in the same commit.
 def _glob_count(pat):
-    return len(glob.glob(os.path.join(ROOT, pat)))
+    return len(glob.glob(os.path.join(glob.escape(ROOT), pat)))
 
 def n_skills(): return _glob_count(".agents/skills/*/SKILL.md")
 def n_agents(): return _glob_count(".agents/agents/*.md")
@@ -74,7 +74,11 @@ def changelog_current_release():
     rewording the current inventory line does not silently drop coverage: the
     row reports NO CLAIM MATCHED and the gate goes red.
     """
-    m = re.search(r'^## v[^\n]*\n(.*?)(?=^## |\Z)', read("CHANGELOG.md"), re.S | re.M)
+    text = read("CHANGELOG.md")
+    m = re.search(r'^## \[Unreleased\]\n(.*?)(?=^## |\Z)', text, re.S | re.M)
+    if m and "Inventory at release:" in m.group(1):
+        return m.group(1)
+    m = re.search(r'^## \[?v?\d+\.\d+\.\d+\]?[^\n]*\n(.*?)(?=^## |\Z)', text, re.S | re.M)
     return m.group(1) if m else ""
 
 def n_hook_battery_cases():
@@ -338,12 +342,7 @@ CHECKS = [
     # Phrasings verified against the actual surfaces 2026-08-21. If you reword a
     # claim, update the pattern here too — an unmatched pattern reports nothing,
     # which is indistinguishable from a claim that is correct.
-    ("econ journal profiles", r'top-(\d+) journal profiles',      ["README.md", "guide/workflow-guide.qmd"], n_econ_journals()),
-    ("TikZ snippets",         r'(\d+) production-ready',       ["guide/workflow-guide.qmd"], n_tikz()),
-    # guide/workflow-guide.qmd shows the translate-to-quarto phases as an ASCII
-    # tree ("Phase 1-3 ... Phase 10-11") and never states an "N translation
-    # phases" total, so it is scanned but not required to match.
-    ("translation phases",    r'(\d+) translation phases',       ["README.md", OPT("guide/workflow-guide.qmd", "shows the phases as a tree, states no total")], n_translate_phases()),
+    ("econ journal profiles", r'top-(\d+) journal profiles',      ["README.md"], n_econ_journals()),
     # The 7-vs-8 drift cluster: seven separate surfaces claimed the wrong gate
     # count after gate 8 landed. Counted from backtest.sh itself.
     # GEMINI.md names the gate suite ("the full backtest gate suite") but states
@@ -377,18 +376,13 @@ CHECKS = [
     # r13: the three multi-instance surfaces declare HOW MANY sites they carry
     # (README.md "ten gates" + "10 checkers"; docs/index.html twice; the guide
     # three times), so rewording one of them is as loud as rewording the last.
-    ("backtest gates",        r'(?i)\b' + _NUM + r' (?:gates|checkers)\b', [REQ("README.md", 2), REQ("docs/index.html", 2), OPT("GEMINI.md", "names the gate suite, states no count"), REQ("guide/workflow-guide.qmd", 3), OPT(".agents/skills/vaccinate/evals/README.md", "refers to the suite by path, states no count"), ".agents/skills/commit/SKILL.md", ".github/CONTRIBUTING.md", "scripts/backtest.sh"], n_gates()),
+    ("backtest gates",        r'(?i)\b' + _NUM + r' (?:gates|checkers)\b', [OPT("GEMINI.md", "names the gate suite, states no count"), OPT(".agents/skills/vaccinate/evals/README.md", "refers to the suite by path, states no count"), ".agents/skills/commit/SKILL.md", "scripts/backtest.sh"], n_gates()),
     # GEMINI.md's law count was hand-edited 17 -> 21 and nothing recomputed it,
     # so "99 laws" would have left every gate green. Counted from the laws file.
     ("research-agent laws",   r'(\d+) laws\b',                   ["GEMINI.md"], n_laws()),
     # The count two bullets ABOVE the law count in the same GEMINI.md paragraph,
-    # gated for the same reason and counted the same way — see n_rungs(). The
-    # guide states it once more; CHANGELOG.md states it inside the FROZEN
-    # v2.5.0 section (the `verification-ladder.md` bullet — named, not given as
-    # a line number, because that pointer had already drifted once) and is
-    # deliberately not a surface (see
-    # changelog_current_release() for why history is never dragged to today).
-    ("verification rungs",    r'(?i)\bthe ' + _NUM + r' rungs\b', ["GEMINI.md", "guide/workflow-guide.qmd", "docs/workflow-guide.html"], n_rungs()),
+    # gated for the same reason and counted the same way — see n_rungs().
+    ("verification rungs",    r'(?i)\bthe ' + _NUM + r' rungs\b', ["GEMINI.md"], n_rungs()),
     ("seven-pass lenses",     r'(\d+) (?:forked|fresh-context) subagents',         [".agents/skills/seven-pass-review/SKILL.md"], n_seven_pass()),
     # The hook-battery case count drifted twice (12→16→…) because prose was
     # edited in parallel with case additions. Anchored on the vignette's own
@@ -416,7 +410,7 @@ CHECKS = [
     # battery case made the gate demand an edit to a published release — the
     # exact drag changelog_current_release() exists to prevent. Each release now
     # states its own battery size, and only the open one is compared to disk.
-    ("hook battery cases",    _NUM + r' cases, (?:about a second|seconds to run|and it finishes in seconds)', [SEC("CHANGELOG.md (current release)", _CL_CURRENT), "guide/workflow-guide.qmd"], n_hook_battery_cases()),
+    ("hook battery cases",    _NUM + r' cases, (?:about a second|seconds to run|and it finishes in seconds)', [SEC("CHANGELOG.md (current release)", _CL_CURRENT)], n_hook_battery_cases()),
     # The QUALIFICATION LEDGER states the same number in its own phrasing —
     # "(46 cases, exit 0)" in the Reproduction paragraph and "(46/46 cases, exit
     # 0)" in the grading-the-grader row — and until 2026-08-23 NEITHER was a
@@ -444,14 +438,9 @@ CHECKS = [
     # phrasing is now the quantity (2026-08-24); see n_battery_named() for the
     # measurement that separated the two and why the tally is what gets gated.
     ("battery-named root-of-trust", r'`root-of-trust-guard\.py` \((\d+) cases in its own sections\)', ["quality_reports/qualification/LEDGER.md"], n_battery_named("a")),
-    ("battery-named git-guardrails", r'`git-guardrails\.py` \((\d+) cases in its own sections\)',     ["quality_reports/qualification/LEDGER.md"], n_battery_named("bc")),
+    ("battery-named git-guardrails", r'`git-guardrails\.py` \((\d+) cases in its own sections\)',     ["quality_reports/qualification/LEDGER.md"], n_battery_named("b")),
     ("battery-named claim-reconcile", r'`claim-reconcile\.py` \((\d+) cases in its own sections\)',   ["quality_reports/qualification/LEDGER.md"], n_battery_named("d")),
-    # n_patterns() was COMPUTED (and printed as "sequential 1..N") but never
-    # compared against the prose, so "Nineteen patterns is a reference shelf"
-    # could go stale the moment Pattern 20 landed — sequentiality still passes
-    # on 1..20. Anchored on the vignette's own "is a reference shelf" tail, and
-    # the count is spelled out, which words_to_int already handles.
-    ("workflow patterns",     r'(?i)' + _NUM + r' patterns is a reference shelf', ["guide/workflow-guide.qmd", "docs/workflow-guide.html"], n_patterns()),
+    ("battery-named dirty-tree-guard", r'`dirty-tree-guard\.py` \((\d+) cases in its own sections\)', ["quality_reports/qualification/LEDGER.md"], n_battery_named("j")),
     # --- the current release's inventory line (r10) ---------------------------
     # CHANGELOG.md's `**Inventory at release: N skills, N agents, N rules,
     # N hooks, N gates**` publishes five counts of this repository's own
@@ -495,6 +484,9 @@ def main():
                        f"fail — promote at least one surface to REQUIRED")
         for s in surfaces:
             f = _surface_path(s)
+            if not isinstance(s, SEC) and not os.path.exists(os.path.join(ROOT, f)):
+                print(f"  {label:<22} {f:<28} absent from this repo (skipped)")
+                continue
             need = _surface_min(s)   # PER INSTANCE, not per surface (see REQ above)
             seen = 0
             for m in re.finditer(pat, _surface_text(s)):

@@ -2,16 +2,9 @@
 """
 Session-Log Auto-Writer Hook (Stop)
 
-A Stop hook that writes the session log.
 On each Stop, when the working tree has changed since the last auto-entry,
-it appends a structured entry to today's session log
-(quality_reports/session_logs/YYYY-MM-DD_auto.md, created if absent):
-  - timestamp
-  - changed files (git status --porcelain, capped)
-  - active plan + status (most recent non-completed plan)
-  - compile-completion note: any Slides/*.tex or Quarto/*.qmd newer than
-    its compiled output (.pdf / .html). Set ANTIGRAVITY_COMPILE_GATE=block to
-    ask Antigravity to compile before stopping.
+appends a structured entry to today's session log
+(quality_reports/session_logs/YYYY-MM-DD_auto.md, created if absent).
 
 Protocol (Antigravity Stop):
   exit 0 + JSON {"decision": "continue", "reason": "..."} to keep working, or exit 0 / {} to stop.
@@ -19,14 +12,14 @@ Protocol (Antigravity Stop):
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
-import sys
-import hashlib
 import re
 import subprocess
-from pathlib import Path
+import sys
 from datetime import datetime
+from pathlib import Path
 
 
 def get_state_dir(project_dir: str) -> Path:
@@ -43,11 +36,27 @@ def _git(project_dir: str, *args: str) -> str:
     try:
         out = subprocess.run(
             ["git", "-C", project_dir, *args],
-            capture_output=True, text=True, timeout=5,
+            capture_output=True, timeout=5,
         )
-        return out.stdout if out.returncode == 0 else ""
+        return out.stdout.decode("utf-8", "replace") if out.returncode == 0 else ""
     except Exception:
         return ""
+
+
+def _porcelain_entries(status: str) -> list[str]:
+    """`git status --porcelain -z` as one readable line per entry."""
+    fields, entries, i = status.split("\0"), [], 0
+    while i < len(fields):
+        f = fields[i]
+        i += 1
+        if not f.strip():
+            continue
+        if f[:1] in "RC" or f[1:2] in "RC":
+            if i < len(fields):
+                f = f"{f} <- {fields[i]}"
+                i += 1
+        entries.append(f)
+    return entries
 
 
 def active_plan(project_dir: str) -> str | None:
@@ -90,32 +99,38 @@ def uncompiled(project_dir: str) -> list[str]:
 
 def main() -> int:
     try:
-        hook_input = json.load(sys.stdin)
-    except (json.JSONDecodeError, EOFError):
+        hook_input = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
+    except (ValueError, EOFError):
+        hook_input = {}
+    if not isinstance(hook_input, dict):
         hook_input = {}
 
-    workspace_paths = hook_input.get("workspacePaths", [])
-    project_dir = ""
-    if workspace_paths and isinstance(workspace_paths, list):
-        project_dir = workspace_paths[0]
-    if not project_dir:
-        project_dir = os.environ.get("ANTIGRAVITY_PROJECT_DIR", "") or os.getcwd()
+    if hook_input.get("stop_hook_active", False):
+        return 0
 
+    workspace_paths = hook_input.get("workspacePaths") or []
+    project_dir = (
+        (workspace_paths[0] if workspace_paths else "")
+        or os.environ.get("ANTIGRAVITY_PROJECT_DIR", "")
+        or os.environ.get("CLAUDE_PROJECT_DIR", "")
+        or hook_input.get("cwd", "")
+        or os.getcwd()
+    )
     if not project_dir or not Path(project_dir).is_dir():
         return 0
 
-    status = _git(project_dir, "status", "--porcelain")
-    if not status.strip():
-        return 0  # nothing changed
+    status = _git(project_dir, "-c", "core.quotepath=off", "status", "--porcelain", "-z")
+    if not status.strip("\0 \n"):
+        return 0
 
     state_path = get_state_dir(project_dir) / "session-log-state.json"
     status_hash = hashlib.md5(status.encode()).hexdigest()
     try:
-        prev = json.loads(state_path.read_text()).get("last_hash")
+        prev = json.loads(state_path.read_text(encoding="utf-8")).get("last_hash")
     except Exception:
         prev = None
     if status_hash == prev:
-        return 0  # already logged
+        return 0
 
     logs = Path(project_dir) / "quality_reports" / "session_logs"
     logs.mkdir(parents=True, exist_ok=True)
@@ -123,7 +138,7 @@ def main() -> int:
     log_file = logs / f"{today}_auto.md"
     new_file = not log_file.exists()
 
-    changed = [ln for ln in status.splitlines() if ln.strip()][:30]
+    changed = _porcelain_entries(status)[:30]
     plan = active_plan(project_dir)
     flagged = uncompiled(project_dir)
 
@@ -149,14 +164,17 @@ def main() -> int:
         return 0
 
     try:
-        state_path.write_text(json.dumps({"last_hash": status_hash}))
+        state_path.write_text(json.dumps({"last_hash": status_hash}), encoding="utf-8")
     except Exception:
         pass
 
     sys.stderr.write(f"[session-log] appended {len(changed)} change(s) to {log_file.name}\n")
 
-    # Opt-in compile gate: turn the uncompiled note into a continue decision.
-    if flagged and os.environ.get("ANTIGRAVITY_COMPILE_GATE", "") == "block":
+    compile_gate = (
+        os.environ.get("ANTIGRAVITY_COMPILE_GATE", "")
+        or os.environ.get("CLAUDE_COMPILE_GATE", "")
+    )
+    if flagged and compile_gate == "block":
         reason = ("Uncompiled artifacts before stop: " + "; ".join(flagged) +
                   ". Run /compile-latex or /deploy, or set ANTIGRAVITY_COMPILE_GATE= to disable this gate.")
         json.dump({"decision": "continue", "reason": reason}, sys.stdout)
@@ -168,4 +186,4 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except Exception:
-        sys.exit(0)  # fail open
+        sys.exit(0)

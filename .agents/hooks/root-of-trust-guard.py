@@ -6,9 +6,10 @@ Protects this repository's gate-defining files against silent shell overwrites o
 deletions via `run_command` (redirections, tee, cp/mv/rm, sed -i, git rm/restore/checkout,
 and wrapped `sh/bash -c` destructive commands):
   - .agents/hooks.json
-  - .agents/settings.json
-  - .agents/settings.local.json
+  - .agents/settings.json, .agents/settings.local.json
   - .agents/hooks/
+  - .claude/settings.json, .claude/settings.local.json
+  - .claude/hooks/
   - .githooks/
 
 Edits via `write_to_file` / `replace_file_content` remain allowed because they
@@ -25,22 +26,86 @@ import os
 import re
 import sys
 
-PROTECTED_PATHS_RE = re.compile(
-    r"(?:^|[\s'\"=/])(?:\.agents/(?:hooks\.json|settings(?:\.local)?\.json|hooks(?:/|$))|\.githooks(?:/|$))"
+_PROTECTED_TARGET = (
+    r"(?:\.(?:agents|claude)/(?:hooks\.json|settings(?:\.local)?\.json|hooks(?:/|\b))|\.githooks(?:/|\b))"
 )
+
+PROTECTED_PATHS_RE = re.compile(r"(?:^|[\s'\"=/])" + _PROTECTED_TARGET)
 
 SHELL_WRITE_RE = re.compile(
     r"(?:"
-    r"(?:>>?|&>>?|>\|)\s*[^\s;|&]*?(?:\.agents/(?:hooks\.json|settings(?:\.local)?\.json|hooks\b)|\.githooks\b)"
-    r"|\b(?:tee|rm|mv|unlink|shred|cp|install|rsync|ln|chmod|truncate)\b[^\n;|&]*?(?:\.agents/(?:hooks\.json|settings(?:\.local)?\.json|hooks\b)|\.githooks\b)"
-    r"|\b(?:sed|perl)\s+-[^\n;|&]*?i[^\n;|&]*?(?:\.agents/(?:hooks\.json|settings(?:\.local)?\.json|hooks\b)|\.githooks\b)"
-    r"|\bgit\s+(?:[^\n;|&]*?\s+)?(?:rm|mv|restore|checkout|clean)\b[^\n;|&]*?(?:\.agents/(?:hooks\.json|settings(?:\.local)?\.json|hooks\b)|\.githooks\b)"
+    r"(?:>>?|&>>?|>&|>\|)\s*[^\s;|&]*?" + _PROTECTED_TARGET +
+    r"|\b(?:tee|rm|mv|unlink|shred|cp|install|rsync|ln|chmod|truncate)\b[^\n;|&]*?" + _PROTECTED_TARGET +
+    r"|\b(?:sed|perl)\s+-[^\n;|&]*?i[^\n;|&]*?" + _PROTECTED_TARGET +
+    r"|\bgit\s+(?:[^\n;|&]*?\s+)?(?:rm|mv|restore|checkout|clean)\b[^\n;|&]*?" + _PROTECTED_TARGET +
+    r"|\bfind\b[^\n;|&]*?" + _PROTECTED_TARGET + r"[^\n;|&]*?-delete\b"
     r")"
 )
 
 WRAPPED_GIT_DENY_RE = re.compile(
     r"\b(?:sh|bash|zsh|dash|ksh|env\s+-S)\b[^\n;|&]*?['\"].*?\bgit\s+(?:reset\s+--hard|clean\s+-[a-z]*f|push\s+(?:--force(?!-with-lease)|-f\b)|add\s+(?:-A|--all|\.(?:\s|['\"]|$)))"
 )
+
+_SHELL_C_PAYLOAD_RE = re.compile(
+    r"\b(?:sh|bash|zsh|dash|ksh)\b[^\n;|&]*?\s-[a-zA-Z]*c\s+(['\"])(.*?)\1"
+)
+_ENV_S_PAYLOAD_RE = re.compile(
+    r"\benv\s+-[a-zA-Z]*S\s+(['\"])(.*?)\1"
+)
+_SINGLE_OR_DOUBLE_QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
+
+
+def _strip_quotes(cmd: str) -> str:
+    """Replace quoted literals with inert placeholders so documented examples inside echo aren't misread as shell writes."""
+    return _SINGLE_OR_DOUBLE_QUOTED.sub("''", cmd)
+
+
+def _extract_payloads(cmd: str) -> list[str]:
+    payloads: list[str] = []
+    for pat in (_SHELL_C_PAYLOAD_RE, _ENV_S_PAYLOAD_RE):
+        for m in pat.finditer(cmd):
+            payloads.append(m.group(2))
+    return payloads
+
+
+def _has_shell_write(cmd: str, depth: int = 0) -> bool:
+    norm = re.sub(r"/{2,}", "/", cmd)
+    unquoted = _strip_quotes(norm)
+    if PROTECTED_PATHS_RE.search(unquoted) and SHELL_WRITE_RE.search(unquoted):
+        return True
+    # Also check unquoted + lightly unescaped command without stripping quotes around path operands
+    # e.g. `rm ".agents/settings.json"` or `tee '.agents/hooks/x.py'` where path itself is quoted.
+    if PROTECTED_PATHS_RE.search(norm):
+        # Only allow quoted mention when command is clearly non-writing (echo/printf without pipe/tee/redir)
+        # Check if an actual writer verb or unquoted redirection appears outside quotes.
+        no_redir_in_quotes = _SINGLE_OR_DOUBLE_QUOTED.sub("QUOTED_ARG", norm)
+        if re.search(r"(?:>>?|&>>?|>&|>\|)\s*[^\s;|&]*?" + _PROTECTED_TARGET, no_redir_in_quotes):
+            return True
+        if re.search(
+            r"(?:^|[;&|\n])\s*(?:(?:env|sudo|nice|nohup|timeout|time|command|builtin|exec)\s+[^\n;|&]*?)?"
+            r"\b(?:tee|rm|mv|unlink|shred|cp|install|rsync|ln|chmod|truncate)\b[^\n;|&]*?" + _PROTECTED_TARGET,
+            norm,
+        ):
+            return True
+        if re.search(
+            r"(?:^|[;&|\n])\s*(?:(?:env|sudo|nice|nohup|timeout|time|command|builtin|exec)\s+[^\n;|&]*?)?"
+            r"\b(?:sed|perl)\s+-[^\n;|&]*?i[^\n;|&]*?" + _PROTECTED_TARGET,
+            norm,
+        ):
+            return True
+        if re.search(
+            r"(?:^|[;&|\n])\s*(?:(?:env|sudo|nice|nohup|timeout|time|command|builtin|exec)\s+[^\n;|&]*?)?"
+            r"\bgit\s+(?:[^\n;|&]*?\s+)?(?:rm|mv|restore|checkout|clean)\b[^\n;|&]*?" + _PROTECTED_TARGET,
+            norm,
+        ):
+            return True
+        if re.search(r"\bfind\b[^\n;|&]*?" + _PROTECTED_TARGET + r"[^\n;|&]*?-delete\b", norm):
+            return True
+    if depth < 2:
+        for p in _extract_payloads(norm):
+            if _has_shell_write(p, depth + 1):
+                return True
+    return False
 
 
 def deny(reason: str) -> None:
@@ -54,7 +119,7 @@ def main() -> int:
     if os.environ.get("ALLOW_ROOT_OF_TRUST_WRITE", "").strip() == "1":
         return 0
     try:
-        data = json.load(sys.stdin)
+        data = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
     except (json.JSONDecodeError, EOFError, ValueError):
         return 0
     if not isinstance(data, dict):
@@ -66,7 +131,7 @@ def main() -> int:
         return 0
 
     ti = tool_call.get("args") or data.get("tool_input") or {}
-    cmd = ti.get("CommandLine") or ti.get("command") or ""
+    cmd = (ti.get("CommandLine") or ti.get("command") or "").replace("\r", "")
     if not cmd:
         return 0
 
@@ -77,13 +142,11 @@ def main() -> int:
         )
         return 0
 
-    if not PROTECTED_PATHS_RE.search(cmd):
-        return 0
-
-    if SHELL_WRITE_RE.search(cmd):
+    if _has_shell_write(cmd):
         deny(
             "Blocked by root-of-trust-guard: shell write or deletion targeting gate-defining files "
-            "(.agents/hooks.json, .agents/settings.json, .agents/hooks/, .githooks/). "
+            "(.agents/hooks.json, .agents/settings*.json, .agents/hooks/, .claude/settings*.json, "
+            ".claude/hooks/, .githooks/). "
             "Use write_to_file or replace_file_content instead so the change is reviewable, "
             "or set ALLOW_ROOT_OF_TRUST_WRITE=1 to override."
         )

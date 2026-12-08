@@ -66,8 +66,10 @@ def deny(reason: str) -> None:
 
 def main() -> int:
     try:
-        data = json.load(sys.stdin)
-    except (json.JSONDecodeError, EOFError):
+        data = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
+    except (json.JSONDecodeError, EOFError, ValueError):
+        return 0
+    if not isinstance(data, dict):
         return 0
 
     tool_call = data.get("toolCall", {}) or {}
@@ -107,7 +109,7 @@ def main() -> int:
                 msg = (f"Hardcoded machine path '{m.group(0)}' in {Path(fp).name} "
                        f"breaks replication packages. Use here::here(), relative paths, "
                        f"or a config variable.")
-                if os.environ.get("ANTIGRAVITY_STRICT_PATHS", "") == "1":
+                if os.environ.get("ANTIGRAVITY_STRICT_PATHS", "") == "1" or os.environ.get("CLAUDE_STRICT_PATHS", "") == "1":
                     deny(f"Blocked (ANTIGRAVITY_STRICT_PATHS=1): {msg}")
                 else:
                     sys.stderr.write(f"[git-guardrails] WARNING: {msg}\n")

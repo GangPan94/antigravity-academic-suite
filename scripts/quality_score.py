@@ -278,7 +278,8 @@ class IssueDetector:
         limit = _timeout("QUALITY_RSCRIPT_TIMEOUT", 10)
         try:
             result = subprocess.run(
-                ['Rscript', '-e', f'parse("{filepath}")'],
+                ['Rscript', '-e', 'invisible(parse(file = commandArgs(trailingOnly = TRUE)[1]))',
+                 str(filepath)],
                 capture_output=True,
                 text=True,
                 timeout=limit
@@ -288,8 +289,8 @@ class IssueDetector:
             return True, ""
         except subprocess.TimeoutExpired:
             return None, f"syntax not verified — parse exceeded {limit}s (raise QUALITY_RSCRIPT_TIMEOUT)"
-        except FileNotFoundError:
-            return None, "syntax not verified — Rscript not installed"
+        except (FileNotFoundError, PermissionError):
+            return None, "syntax not verified — Rscript not installed or not executable"
 
     @staticmethod
     def check_hardcoded_paths(content: str) -> List[int]:
@@ -795,6 +796,12 @@ Exit Codes:
 
     args = parser.parse_args()
 
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding='utf-8', errors='backslashreplace')
+        except (AttributeError, ValueError):
+            pass
+
     if args.print_rubric:
         print(render_rubric(), end='')
         sys.exit(0)
@@ -813,11 +820,12 @@ Exit Codes:
         try:
             scorer = QualityScorer(filepath, verbose=args.verbose)
 
-            if filepath.suffix == '.qmd':
+            suffix = filepath.suffix.lower()
+            if suffix == '.qmd':
                 report = scorer.score_quarto()
-            elif filepath.suffix == '.R':
+            elif suffix == '.r':
                 report = scorer.score_r_script()
-            elif filepath.suffix == '.tex':
+            elif suffix == '.tex':
                 report = scorer.score_beamer()
             else:
                 print(f"Error: Unsupported file type: {filepath.suffix}")

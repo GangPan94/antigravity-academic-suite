@@ -69,12 +69,13 @@ def read(rel):
 
 
 def expand(tok):
-    """Resolve the two path variables the harness and the gate runner inject."""
+    """Resolve the path variables the harness and the gate runner inject."""
     tok = tok.replace("${ANTIGRAVITY_PROJECT_DIR}", ROOT).replace("$ANTIGRAVITY_PROJECT_DIR", ROOT)
+    tok = tok.replace("${CLAUDE_PROJECT_DIR}", ROOT).replace("$CLAUDE_PROJECT_DIR", ROOT)
     return tok.replace("${DIR}", SCRIPTS).replace("$DIR", SCRIPTS)
 
 
-def script_of(command, where):
+def script_of(command, where, base_dir=None):
     """The script a shell command actually runs, and the interpreter it runs under."""
     try:
         toks = shlex.split(command)
@@ -85,12 +86,20 @@ def script_of(command, where):
     interp, i = None, 0
     if os.path.basename(toks[0]) in INTERPRETERS:
         interp, i = os.path.basename(toks[0]), 1
+        flags = []
         while i < len(toks) and toks[i].startswith("-"):
+            flags.append(toks[i])
             i += 1
+        if interp in ("sh", "bash") and any(f[0] == "-" and f[1:2] != "-" and "c" in f[1:]
+                                            for f in flags):
+            if i + 2 >= len(toks):
+                raise CannotRun(f"{where}: `{interp} -c` names no script after its code and $0: {command}")
+            i += 2
     if i >= len(toks):
         raise CannotRun(f"{where}: no script path in command: {command}")
     p = expand(toks[i])
-    return os.path.normpath(p if os.path.isabs(p) else os.path.join(ROOT, p)), interp
+    root = base_dir or ROOT
+    return os.path.normpath(p if os.path.isabs(p) else os.path.join(root, p)), interp
 
 
 def registered():
@@ -109,21 +118,40 @@ def registered():
         cfg = json.loads(read(SETTINGS))
     except json.JSONDecodeError as e:
         raise CannotRun(f"{SETTINGS}: invalid JSON ({e})")
-    hooks = cfg.get("hooks") if isinstance(cfg.get("hooks"), dict) else cfg
-    if not isinstance(hooks, dict) or not hooks:
+
+    # Support BOTH flat event maps (`{"hooks": {"PreToolUse": [...]}}` or `{"PreToolUse": [...]}`)
+    # AND Antigravity's nested named-hook groups (`{"git-guardrails": {"PreToolUse": [...]}}`).
+    hooks_root = cfg.get("hooks") if isinstance(cfg.get("hooks"), dict) else cfg
+    if not isinstance(hooks_root, dict) or not hooks_root:
         raise CannotRun(f"{SETTINGS}: no hook events found — the session hooks are registered there, "
                         "and an empty one means either a broken file or silently no hooks at all")
-    for event in sorted(hooks):
-        if not isinstance(hooks[event], list):
-            continue
-        for group in hooks[event] or []:
+    agents_dir = os.path.join(ROOT, ".agents")
+
+    def _collect_groups(event_name, groups):
+        if not isinstance(groups, list):
+            return
+        for group in groups:
             if not isinstance(group, dict):
                 continue
             for h in group.get("hooks") or []:
                 if h.get("type") not in (None, "command") or not h.get("command"):
                     continue
-                path, interp = script_of(h.get("command", ""), f"{SETTINGS} {event}")
-                out.append(("settings hook", path, interp, event))
+                cmd = h.get("command", "")
+                # In .agents/hooks.json, relative `hooks/...` resolves from `.agents/`.
+                path, interp = script_of(cmd, f"{SETTINGS} {event_name}", base_dir=agents_dir)
+                if not os.path.exists(path):
+                    alt, _ = script_of(cmd, f"{SETTINGS} {event_name}", base_dir=ROOT)
+                    if os.path.exists(alt):
+                        path = alt
+                out.append(("settings hook", path, interp, event_name))
+
+    for key in sorted(hooks_root):
+        val = hooks_root[key]
+        if isinstance(val, list):
+            _collect_groups(key, val)
+        elif isinstance(val, dict):
+            for event_name in sorted(val):
+                _collect_groups(f"{key}/{event_name}", val[event_name])
 
     out.append(("entry point", os.path.join(ROOT, PRECOMMIT), None, "pre-commit"))
     return out
@@ -186,7 +214,7 @@ def ledger_names(known):
 
 def named_by(path, names):
     """Does `names` (basename -> {tokens}) name this path? A token with a directory must match it."""
-    rel = os.path.relpath(path, ROOT)
+    rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
     return any("/" not in tok or rel.endswith(tok)
                for tok in names.get(os.path.basename(path), ()))
 
@@ -199,8 +227,8 @@ def resolve(tok):
 
 
 def tracked_files():
-    r = subprocess.run(["git", "-C", ROOT, "ls-files"], capture_output=True, text=True)
-    files = {f for f in r.stdout.split("\n") if f}
+    r = subprocess.run(["git", "-C", ROOT, "ls-files", "-z"], capture_output=True)
+    files = {f for f in r.stdout.decode("utf-8", "surrogateescape").split("\0") if f}
     if not files:
         raise CannotRun("git ls-files returned nothing (not a git repo?) — cannot verify that "
                         "the registered checks survive a fresh clone")
@@ -208,6 +236,11 @@ def tracked_files():
 
 
 def main():
+    for s in (sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(encoding="utf-8", errors="backslashreplace")
+        except (AttributeError, ValueError):
+            pass
     try:
         checks = registered()
         qualified, debt = ledger_names({os.path.basename(p) for _, p, _, _ in checks})
@@ -217,7 +250,7 @@ def main():
         print("  A check that could not run is not a passing check.", file=sys.stderr)
         return 2
 
-    rel = lambda p: os.path.relpath(p, ROOT)
+    rel = lambda p: os.path.relpath(p, ROOT).replace(os.sep, "/")
     errs, warns = [], []
     n = lambda src: sum(1 for s, _, _, _ in checks if s == src)
     art = lambda src: ("an " if src[0] in "aeiou" else "a ") + src

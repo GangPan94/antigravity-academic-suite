@@ -4,7 +4,7 @@
 [![Changelog](https://img.shields.io/badge/See-CHANGELOG-blue.svg)](CHANGELOG.md)
 [![Contributing](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](.github/CONTRIBUTING.md)
 
-> **Production-Grade Academic Agent Harness.** An integrated multi-agent environment for empirical and theoretical academic research — featuring **137 modular skills**, **24 specialized agents**, **38 rule engines**, **15 lifecycle hooks**, and native **WRDS MCP server** integration.
+> **Production-Grade Academic Agent Harness.** An integrated multi-agent environment for empirical and theoretical academic research — featuring **138 modular skills**, **24 specialized agents**, **38 rule engines**, **16 lifecycle hooks**, and native **WRDS MCP server** integration.
 
 A ready-to-fork foundation for AI-assisted academic research. You describe what you want — from empirical econometric estimation, SEC EDGAR filing extraction, and WRDS database queries to Lean 4 theorem proving, Cochrane-style paper writing, and 7-pass adversarial peer review — and Antigravity plans the approach, orchestrates specialized agents, verifies quality gates, and presents journal-ready deliverables.
 
@@ -79,7 +79,7 @@ If both succeed (or if you don't need slide demos), delete `Slides/HelloWorld.te
 
 You don't craft a perfect prompt — you **state a goal and let the work loop toward it under gates**. Specialist agents do the labor; enforcing gates decide when it's good enough; you adjudicate the disagreements they surface. Three things make that trustworthy:
 
-- **Real gates, not reminders.** A version-controlled pre-commit hook (run `./scripts/install-hooks.sh` once) runs the surface-sync + quality (≥80) checks on *every* commit — bypassing the skill no longer bypasses the review. A `git-guardrails` hook blocks destructive git (`reset --hard`, `clean -f`, `push --force`, `add -A`); the review runtime re-checks any reviewer-introduced "fatal" finding before it counts.
+- **Real gates, not reminders.** A version-controlled pre-commit hook (run `./scripts/install-hooks.sh` once) runs the surface-sync + quality (≥80) checks on *every* commit — bypassing the skill no longer bypasses the review. A `git-guardrails` hook blocks destructive git (`reset --hard`, `clean -f`, `push --force`, `add -A`), and `dirty-tree-guard` blocks merges/pulls/rebases over uncommitted tracked changes; the review runtime re-checks any reviewer-introduced "fatal" finding before it counts.
 - **A real orchestration runtime.** Reviews fan out to forked specialist agents, reduce over a shared finding schema, judge with a hallucination gate, and loop until dry — see [`orchestrator-protocol.md`](.agents/rules/orchestrator-protocol.md).
 - **Ground truth as a process.** A mismatch isn't always a failure: a defensible, *named* alternative is recorded as `EXPLAINED` and carried into your response-to-referees, while genuine errors stay fail-closed.
 
@@ -194,7 +194,7 @@ This workflow is designed as a **single hub for an entire research program** —
 ## What's Included
 
 <details>
-<summary><strong>24 agents, 137 skills, 38 rules, 15 hooks</strong> (click to expand)</summary>
+<summary><strong>24 agents, 138 skills, 38 rules, 16 hooks</strong> (click to expand)</summary>
 
 ### Agents (`.agents/agents/`)
 
@@ -362,6 +362,7 @@ This workflow is designed as a **single hub for an entire research program** —
 | `/vaex` | Use this skill for processing and analyzing large tabular datasets (billions of rows) that exceed... |
 | `/validate-bib` | Validate bibliography entries against citations in all lecture files. Structural checks (missing/unused... |
 | `/venue-templates` | Access comprehensive LaTeX templates, formatting requirements, and submission guidelines for major... |
+| `/verify` | Run this repository's gates on the work about to be committed — the backtest suite, and the quality... |
 | `/verify-artifact` | Prove that the file you are about to send, publish, or hand off IS the thing you mean — before it leaves... |
 | `/verify-claims` | Run Chain-of-Verification (CoVe) on a draft or a block of text with factual claims. Spawns the... |
 | `/visual-audit` | Adversarial visual-layout audit of a Quarto `.qmd` or Beamer `.tex` deck. Flags overflow, font... |
