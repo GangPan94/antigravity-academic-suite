@@ -2,18 +2,25 @@
 """
 PR Merge Guard Hook (PreToolUse, run_command / Bash)
 
-Requires formal GitHub pull request approval (`reviewDecision == "APPROVED"`)
-before merging a PR via `gh`. Strictly enforced with no solo-author bypass or
-environment override.
+Requires formal GitHub pull request approval before merging a PR via `gh`:
+  - Collaborator / multi-maintainer PRs: `reviewDecision == "APPROVED"` is strictly
+    required.
+  - Solo-author PRs (where GitHub forbids self-approval): allowed only when the
+    authenticated `gh` viewer is the PR author, no reviewer has an active
+    `CHANGES_REQUESTED` review, and the PR author has submitted a `COMMENTED`
+    formal review (`gh pr review --comment`) pinned to the current `headRefOid`
+    containing `FORMAL REVIEW APPROVED` or `SOLO-REVIEW APPROVED`.
+
+No environment-variable bypass. Fails closed if `gh` is missing, times out,
+exits non-zero, or returns invalid JSON.
 
 Intercepted (anywhere in a simple command, compound line, $(...), or after a
 shell control word — if/then/else, while/until/do, for, { }, !):
   - `gh pr merge [selector]` (except `--help`, `-h`, `--disable-auto`)
-      Queries `gh pr view [<selector>] [--repo <o>/<r>] --json number,url,reviewDecision`
-      and denies unless `reviewDecision == "APPROVED"`. Fails closed if `gh` is
-      missing, times out, exits non-zero, or returns invalid JSON.
+      Queries `gh pr view [<selector>] [--repo <o>/<r>] --json number,url,reviewDecision,author,headRefOid,reviews`
+      and enforces the policy above.
   - `gh api ... repos/<o>/<r>/pulls/<N>/merge` (when PUT/POST or carrying body flags)
-      Checks the same live `reviewDecision == "APPROVED"` via `gh pr view`.
+      Checks the same live approval policy via `gh pr view`.
   - `gh api graphql ... mergePullRequest` (inline or in `--input` / `-F @FILE`)
       Denied directly; use `gh pr merge <N>` after obtaining formal approval.
 
@@ -57,7 +64,9 @@ REST_MERGE_ENDPOINT = re.compile(
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 HEREDOC_AT = re.compile(r"<<-?[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
 MAX_QUERY_FILE = 1_000_000
-TIMEOUT_S = 6
+TIMEOUT_S = 4
+VIEWER_TIMEOUT_S = 3
+SOLO_APPROVAL_RE = re.compile(r"\b(?:FORMAL REVIEW APPROVED|SOLO-REVIEW APPROVED)\b")
 
 INVISIBLE_RE = re.compile(
     "[\x00-\x1f\x7f-\x9f"
@@ -271,19 +280,84 @@ def graphql_files_merge(args: list[str], cwd: str) -> bool:
     return False
 
 
+def _get_gh_viewer(cwd: str) -> tuple[str | None, str | None]:
+    """Return (viewer_login, error_reason) via `gh api user --jq .login`."""
+    try:
+        r = subprocess.run(
+            ["gh", "api", "user", "--jq", ".login"],
+            cwd=cwd if os.path.isdir(cwd) else None,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=VIEWER_TIMEOUT_S,
+        )
+    except subprocess.TimeoutExpired:
+        return None, f"`gh api user` timed out after {VIEWER_TIMEOUT_S}s"
+    except OSError as exc:
+        return None, f"failed to run `gh api user` ({exc})"
+    if r.returncode != 0:
+        err = _clean(r.stderr.strip() or r.stdout.strip() or f"exit {r.returncode}", 120)
+        return None, f"`gh api user` failed ({err})"
+    login = (r.stdout or "").strip().splitlines()[0].strip() if (r.stdout or "").strip() else ""
+    if not login:
+        return None, "`gh api user` returned an empty login"
+    return login, None
+
+
+def _has_active_changes_requested(reviews: list) -> bool:
+    latest_by_reviewer: dict[str, str] = {}
+    for rev in reviews:
+        if not isinstance(rev, dict):
+            continue
+        state = str(rev.get("state") or "").upper()
+        if state not in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
+            continue
+        login = str((rev.get("author") or {}).get("login") or "").strip().lower()
+        if login:
+            latest_by_reviewer[login] = state
+    return "CHANGES_REQUESTED" in latest_by_reviewer.values()
+
+
+def _has_solo_author_approval(info: dict) -> str | None:
+    """Return PR author login if a commit-pinned solo-author approval comment exists, else None."""
+    pr_author = str((info.get("author") or {}).get("login") or "").strip()
+    head_oid = str(info.get("headRefOid") or "").strip()
+    reviews = info.get("reviews")
+    if not pr_author or not head_oid or not isinstance(reviews, list):
+        return None
+    if _has_active_changes_requested(reviews):
+        return None
+    for rev in reviews:
+        if not isinstance(rev, dict):
+            continue
+        rev_author = str((rev.get("author") or {}).get("login") or "").strip()
+        rev_state = str(rev.get("state") or "").upper()
+        rev_commit = str((rev.get("commit") or {}).get("oid") or "").strip()
+        rev_body = str(rev.get("body") or "")
+        if (
+            rev_author.lower() == pr_author.lower()
+            and rev_state == "COMMENTED"
+            and rev_commit == head_oid
+            and SOLO_APPROVAL_RE.search(rev_body)
+        ):
+            return pr_author
+    return None
+
+
 def check_pr_approved(selector: str | None, repo: str | None, cwd: str) -> str | None:
-    """Return None if PR has reviewDecision == 'APPROVED', else a denial reason."""
+    """Return None if PR has formal approval (or commit-pinned solo-author approval), else denial."""
     if not shutil.which("gh"):
         return (
             "Blocked by pr-merge-guard: `gh` CLI was not found on PATH, so formal "
-            "GitHub PR review approval (`reviewDecision == APPROVED`) cannot be verified."
+            "GitHub PR review approval cannot be verified."
         )
     cmd = ["gh", "pr", "view"]
     if selector:
         cmd.append(selector)
     if repo:
         cmd.extend(["--repo", repo])
-    cmd.extend(["--json", "number,url,reviewDecision"])
+    cmd.extend(["--json", "number,url,reviewDecision,author,headRefOid,reviews"])
 
     try:
         r = subprocess.run(
@@ -310,7 +384,7 @@ def check_pr_approved(selector: str | None, repo: str | None, cwd: str) -> str |
         err = _clean(r.stderr.strip() or r.stdout.strip() or f"exit {r.returncode}", 160)
         return (
             f"Blocked by pr-merge-guard: unable to verify PR approval via `gh pr view` ({err}). "
-            "Merging requires a verified formal GitHub review (`reviewDecision == APPROVED`)."
+            "Merging requires a verified formal GitHub review."
         )
 
     try:
@@ -324,7 +398,7 @@ def check_pr_approved(selector: str | None, repo: str | None, cwd: str) -> str |
     if not isinstance(info, dict):
         return (
             "Blocked by pr-merge-guard: unexpected `gh pr view` output; "
-            "cannot verify `reviewDecision == APPROVED`."
+            "cannot verify PR approval."
         )
 
     decision = info.get("reviewDecision")
@@ -336,9 +410,24 @@ def check_pr_approved(selector: str | None, repo: str | None, cwd: str) -> str |
     pr_url = _clean(str(info.get("url") or ""), 120)
     url_note = f" ({pr_url})" if pr_url else ""
     status_label = _clean(str(decision or "NONE"), 40)
+
+    if decision != "CHANGES_REQUESTED":
+        candidate_author = _has_solo_author_approval(info)
+        if candidate_author:
+            viewer, viewer_err = _get_gh_viewer(cwd)
+            if viewer_err:
+                return (
+                    f"Blocked by pr-merge-guard: {pr_ref}{url_note} has a solo-author review candidate, "
+                    f"but {viewer_err} so author identity could not be verified."
+                )
+            if viewer and viewer.lower() == candidate_author.lower():
+                return None
+
     return (
         f"Blocked by pr-merge-guard: {pr_ref}{url_note} has reviewDecision={status_label!r}, "
-        "not 'APPROVED'. Formal GitHub PR review approval is strictly required before merging."
+        "not 'APPROVED'. Collaborator PRs require `gh pr review <N> --approve`; "
+        "solo-author PRs (with no active CHANGES_REQUESTED) require a commit-pinned review comment on HEAD: "
+        "`gh pr review <N> --comment --body \"FORMAL REVIEW APPROVED: <notes>\"`."
     )
 
 
