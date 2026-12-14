@@ -31,6 +31,7 @@ TIER_1 = {
     "audit-reproducibility", "r-package-check", "review-paper", "humanize",
     "verify-claims", "validate-bib", "blast-radius", "create-lecture",
     "compile-latex", "proofread", "qa-quarto", "slide-excellence", "math-proof",
+    "sync-upstream",
 }
 
 TIER_2 = {
@@ -53,7 +54,7 @@ SKILL_CATEGORIES: dict[str, set[str]] = {
     "meta-workflow": {
         "checkpoint", "compress-session", "commit", "learn", "promote-memory",
         "issues", "context-status", "permission-check", "new-skill", "coauthor-brief",
-        "triage-inbox", "update-memory", "manage-skills",
+        "triage-inbox", "update-memory", "manage-skills", "sync-upstream",
     },
     "slides": {
         "create-lecture", "compile-latex", "proofread", "qa-quarto", "slide-excellence",
@@ -133,6 +134,7 @@ COMPANIONS: dict[str, str] = {
     "promote-memory": "agent: promote-memory-council + rule meta-governance.md",
     "checkpoint": "hook: session-handoff.py",
     "compress-session": "hook: session-handoff.py",
+    "sync-upstream": "hook: upstream-update-check.py",
 }
 
 FM_RE = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)

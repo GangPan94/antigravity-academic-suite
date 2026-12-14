@@ -10,6 +10,17 @@ If you have forked this template, see **Upgrading Your Fork** below for pulling 
 
 ---
 
+## [1.1.3] — 2026-12-14
+
+### Added
+
+- **Periodic upstream update scanning & guided fork sync (`/sync-upstream`)** — Added `/sync-upstream` (`.agents/skills/sync-upstream/SKILL.md` + `scripts/upstream_sync.py` + `references/protected-paths.md`) and the passive `SessionStart` hook `.agents/hooks/upstream-update-check.py` (wired in `.agents/hooks.json`) to periodically scan `GangPan94/antigravity-academic-suite`, remind fork maintainers once per day when updates exist, and walk them through a customization-safe branch sync preserving `GEMINI.md`, `domain-reviewer.md`, `Preambles/header.tex`, `Quarto/theme-template.scss`, user content, and `/manage-skills` archives. Integrated `/sync-upstream` reminder cadence into `/onboard` (Question 7) and `/discover-features`.
+- **PR merge approval guard (`.agents/hooks/pr-merge-guard.py`)** — Added `PreToolUse` gate wired in `.agents/hooks.json` requiring formal GitHub review approval (`reviewDecision == APPROVED`) before `gh pr merge` or REST/GraphQL PR merge calls proceed, with a commit-pinned solo-author review fallback (`COMMENTED` review on current `headRefOid` containing `FORMAL REVIEW APPROVED` when `viewer == author` and no active `CHANGES_REQUESTED`, failing closed on unverified state).
+
+**Inventory at release: 140 skills, 24 agents, 38 rules, 18 hooks, 11 gates** (144 cases, seconds to run).
+
+---
+
 ## [1.1.1] — 2026-12-08
 
 ### Added
@@ -58,7 +69,13 @@ If you have forked this template, see **Upgrading Your Fork** below for pulling 
 
 ## Upgrading Your Fork
 
-If you forked this repo and want to pull future updates:
+If you forked this repo and want to pull updates safely without overwriting your customized setup (`GEMINI.md`, `domain-reviewer.md`, `Preambles/header.tex`, `Quarto/theme-template.scss`, `Slides/`, or `/manage-skills` archives), run:
+
+```text
+/sync-upstream
+```
+
+Or run the underlying git commands manually:
 
 ```bash
 git remote add upstream https://github.com/GangPan94/antigravity-academic-suite.git

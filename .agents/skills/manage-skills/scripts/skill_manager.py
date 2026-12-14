@@ -39,8 +39,9 @@ UNMATCHED_EXEMPT = {
     "discover-features",
     "checkpoint",
     "learn",
+    "sync-upstream",
 }
-CORE_WARN = {"onboard", "commit", "discover-features", "checkpoint", "learn"}
+CORE_WARN = {"onboard", "commit", "discover-features", "checkpoint", "learn", "sync-upstream"}
 
 FM_RE = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
 FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
@@ -54,7 +55,7 @@ FALLBACK_SKILL_CATEGORIES: dict[str, set[str]] = {
     "meta-workflow": {
         "checkpoint", "compress-session", "commit", "learn", "promote-memory",
         "issues", "context-status", "permission-check", "new-skill", "coauthor-brief",
-        "triage-inbox", "update-memory", "manage-skills",
+        "triage-inbox", "update-memory", "manage-skills", "sync-upstream",
     },
     "slides": {
         "create-lecture", "compile-latex", "proofread", "qa-quarto", "slide-excellence",
