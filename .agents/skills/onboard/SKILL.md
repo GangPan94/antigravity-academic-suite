@@ -44,7 +44,7 @@ Before asking the user anything, inspect the repository state:
 
 1. **Read [`GEMINI.md`](../../../GEMINI.md)** and check which `[BRACKETED PLACEHOLDERS]` (such as `[YOUR PROJECT NAME]`, `[YOUR INSTITUTION]`, `[your-env]`, `[.your-class]`, `HelloWorld`) are still present.
 2. **Check template markers** in [`.agents/agents/domain-reviewer.md`](../../agents/domain-reviewer.md) (`AUTO-DETECT-TEMPLATE-MARKER`) and [`.agents/rules/knowledge-base-template.md`](../../rules/knowledge-base-template.md) (`[YOUR COURSE NAME]`).
-3. **Check environment & hooks**: run `./scripts/validate-setup.sh` (or inspect available binaries) and check whether `.git/hooks/pre-commit` or `core.hooksPath` is already wired up. Also note whether `.agents/state/feature-discovery.json` is initialized (read-only).
+3. **Check environment & hooks**: run `./scripts/validate-setup.sh` (or inspect available binaries) and check whether `.git/hooks/pre-commit` or `core.hooksPath` is already wired up. Also note whether `.agents/state/feature-discovery.json` is initialized and whether an `upstream` git remote or `.agents/state/upstream-sync.json` is configured (read-only).
 4. **If `--check` was passed**: print a structured **Onboarding Readiness Report** (placeholders remaining, template markers remaining, toolchain availability, git hook status, feature-discovery ledger status) and exit 0 without modifying any files.
 5. **If `GEMINI.md` is already customized and `--reconfigure` was NOT passed**: note what is already configured and ask whether the user wants to run in `--reconfigure` mode or only fill in remaining gaps.
 
@@ -52,7 +52,7 @@ Before asking the user anything, inspect the repository state:
 
 ### Phase 1 — Round 1: Structured Multiple-Choice Interview (`ask_question`)
 
-Call `ask_question` in a single batch with 6 structured questions to establish the project's architecture:
+Call `ask_question` in a single batch with 7 structured questions to establish the project's architecture:
 
 1. **Project Archetype** (`is_multi_select: false`):
    - *"(Recommended) Multi-Project Research Hub (papers, data analysis, and slides in one repo)"*
@@ -90,6 +90,10 @@ Call `ask_question` in a single batch with 6 structured questions to establish t
    - *"Biweekly (1st & 15th at 9:00 AM — lighter cadence, 2 skills matched to your stack in one ongoing thread)"*
    - *"Custom schedule (e.g., daily for the first month, or a different day/time — I'll specify next)"*
    - *"Manual only (no routine job — I'll run `/discover-features` myself whenever I want)"*
+7. **Upstream Update Reminders (`/sync-upstream`)** (`is_multi_select: false`):
+   - *"(Recommended) Weekly SessionStart check (passive — checks upstream every 7 days and reminds you only when updates exist)"*
+   - *"Scheduled automation + SessionStart (biweekly Monday 9:00 AM digest in one thread + weekly SessionStart reminder)"*
+   - *"Manual only (disable automatic reminders; I'll run /sync-upstream myself)"*
 
 ---
 
@@ -130,8 +134,10 @@ Synthesize the gathered answers + Phase 0 environment findings into a compact **
   - Run `./scripts/install-hooks.sh` *(if selected)*.
   - Remove `Slides/HelloWorld.tex` and `Quarto/HelloWorld.qmd` *(if selected)*.
   - Seed `.agents/state/feature-discovery.json` via `python3 .agents/skills/discover-features/scripts/discovery_engine.py init` with the user's archetype, discipline, toolchain, cadence, and batch size.
+  - Seed `.agents/state/upstream-sync.json` via `python3 .agents/skills/sync-upstream/scripts/upstream_sync.py init` (and configure the `upstream` remote via `upstream_sync.py setup-remote` for forks).
   - Create the local scheduled automation (`monthly-promote-memory` via the built-in `/automation` workflow — `0 9 1 * *` for monthly morning, `0 2 1 * *` for monthly overnight, or the user's custom cron, in their detected IANA timezone — instructing the agent to read `.agents/skills/promote-memory/SKILL.md`, run the five-critic council unattended, and draft `quality_reports/memory_promotion_<date>.md` without auto-modifying `MEMORY.md`, and pointing the user to enable it in the Automations dashboard) *(if Monthly morning, Monthly overnight, or Custom schedule was selected)*.
   - Create the local scheduled automation (`feature-discovery-digest` via the built-in `/automation` workflow — `0 9 * * 1` for Weekly Monday 9:00 AM, `0 9 1,15 * *` for Biweekly, or the user's custom cron, in their detected IANA timezone — passing `--reuse-conversation` so every digest appends to one ongoing thread, instructing the agent to read `.agents/skills/discover-features/SKILL.md` and run `/discover-features --unattended` without interactive prompts or tracked edits, and pointing the user to enable it in `[Open Automations Dashboard](sidecar://dashboard)` with an optional test run for `agent_permissions`) *(if Weekly, Biweekly, or Custom schedule was selected)*.
+  - Create the local scheduled automation (`upstream-update-scan` via the built-in `/automation` workflow — `0 9 1,15 * *` in their detected IANA timezone — passing `--reuse-conversation`, instructing the agent to read `.agents/skills/sync-upstream/SKILL.md` and run `/sync-upstream --check --unattended` without prompts or tracked edits, and pointing the user to enable it in `[Open Automations Dashboard](sidecar://dashboard)`) *(if "Scheduled automation + SessionStart" was selected)*.
   - Report any missing tools from `./scripts/validate-setup.sh` that are required by the user's **Active Toolchain** (ignoring missing tools the user did not select, e.g., not warning about Quarto if the user is doing Stata/LaTeX-only research).
 - **Skill Catalog (advisory — no skills deleted):** All installed skills remain in `.agents/skills/` during onboarding (stack-filtered by `/discover-features`). After onboarding, you can optionally run `/manage-skills` to `--archive` unused skills into `.agents/archive/skills/` (reversible, frees active skill context budget) or `--delete` them permanently with automatic pointer/gate sync.
 
@@ -142,7 +148,7 @@ Wait for a "yes" / approval before executing Phase 4.
 ### Phase 4 — Apply, Verify & Handoff
 
 1. **Apply file edits** to `GEMINI.md`, `.agents/agents/domain-reviewer.md`, `.agents/rules/knowledge-base-template.md`, and `MEMORY.md` as approved.
-2. **Run approved setup actions** (`./scripts/install-hooks.sh`, removing `HelloWorld` demo files if requested, seeding `.agents/state/feature-discovery.json` via `discovery_engine.py init`, and creating the `/promote-memory` and `/discover-features` local automations via the built-in `/automation` workflow without enabling them automatically — direct the user to enable them in the Automations dashboard).
+2. **Run approved setup actions** (`./scripts/install-hooks.sh`, removing `HelloWorld` demo files if requested, seeding `.agents/state/feature-discovery.json` via `discovery_engine.py init`, seeding `.agents/state/upstream-sync.json` via `upstream_sync.py init` + `setup-remote`, and creating any chosen `/promote-memory`, `/discover-features`, and `/sync-upstream` local automations via the built-in `/automation` workflow without enabling them automatically — direct the user to enable them in the Automations dashboard).
 3. **Post-edit verification**:
    - Grep `GEMINI.md` for `[YOUR PROJECT NAME]`, `[YOUR INSTITUTION]`, `[your-env]`, `[.your-class]`, and `(example — delete)` to confirm zero unreplaced placeholders remain.
    - Run `./scripts/check-surface-sync.sh` to ensure edits to `GEMINI.md` did not break any surface assertions.
@@ -172,6 +178,7 @@ At completion, output a concise summary table:
 | Git Pre-Commit Hooks | Installed / Skipped | `.githooks/pre-commit` active |
 | Memory Promotion | Monthly / Custom / Manual | Local automation created (enable in Automations dashboard) or manual-only |
 | Feature Discovery | Weekly / Biweekly / Custom / Manual | `feature-discovery.json` seeded; `feature-discovery-digest` automation created (enable in Automations dashboard) or manual-only |
+| Upstream Sync | Weekly SessionStart / Scheduled + SessionStart / Manual | `upstream-sync.json` seeded (and `upstream` remote configured if forked) |
 | Skill Catalog | Preserved | All skills kept active (stack-filtered by `/discover-features`); run `/manage-skills` anytime to archive or debloat |
 | Toolchain Check | Verified | [List active tools ready; note any missing required tools] |
 
@@ -198,5 +205,6 @@ At completion, output a concise summary table:
 - [`.agents/skills/co-math-init/SKILL.md`](../co-math-init/SKILL.md) — Next-step skill for initializing a theoretical/mathematical proof project.
 - [`.agents/skills/promote-memory/SKILL.md`](../promote-memory/SKILL.md) — Five-critic memory promotion council whose cadence is configured during onboarding.
 - [`.agents/skills/discover-features/SKILL.md`](../discover-features/SKILL.md) — Personalized feature discovery digest whose cadence and stack profile are configured during onboarding.
+- [`.agents/skills/sync-upstream/SKILL.md`](../sync-upstream/SKILL.md) — Periodic upstream update scanner and customization-safe fork sync whose reminder cadence is configured during onboarding.
 - [`.agents/skills/manage-skills/SKILL.md`](../manage-skills/SKILL.md) — Optional post-onboarding skill archiving, restoration, and deletion with automatic pointer and surface-sync updates.
 - [`.agents/references/discipline-cards.md`](../../references/discipline-cards.md) — Field-specific defaults used when calibrating `domain-reviewer.md`.

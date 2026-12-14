@@ -4,7 +4,7 @@
 [![Changelog](https://img.shields.io/badge/See-CHANGELOG-blue.svg)](CHANGELOG.md)
 [![Contributing](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](.github/CONTRIBUTING.md)
 
-> **Production-Grade Academic Agent Harness.** An integrated multi-agent environment for empirical and theoretical academic research — featuring **139 modular skills**, **24 specialized agents**, **38 rule engines**, **16 lifecycle hooks**, and native **WRDS MCP server** integration.
+> **Production-Grade Academic Agent Harness.** An integrated multi-agent environment for empirical and theoretical academic research — featuring **140 modular skills**, **24 specialized agents**, **38 rule engines**, **17 lifecycle hooks**, and native **WRDS MCP server** integration.
 
 A ready-to-fork foundation for AI-assisted academic research. You describe what you want — from empirical econometric estimation, SEC EDGAR filing extraction, and WRDS database queries to Lean 4 theorem proving, Cochrane-style paper writing, and 7-pass adversarial peer review — and Antigravity plans the approach, orchestrates specialized agents, verifies quality gates, and presents journal-ready deliverables.
 
@@ -70,6 +70,10 @@ If you plan to build Beamer or Quarto slides, you can also test the sample decks
 ```
 
 If both succeed (or if you don't need slide demos), delete `Slides/HelloWorld.tex` and `Quarto/HelloWorld.qmd` — or let `/onboard` remove them for you — and start on your real work.
+
+### 4. Staying Up to Date (Fork Maintainers)
+
+Forks automatically check upstream `GangPan94/antigravity-academic-suite` every 7 days on session startup (via `.agents/hooks/upstream-update-check.py`) and remind you once a day when newer template updates are available. Run `/sync-upstream --check` anytime to inspect updates, or `/sync-upstream` for a guided branch merge that preserves your customized `GEMINI.md`, `domain-reviewer.md`, `Preambles/header.tex`, `Quarto/theme-template.scss`, research/slide directories, and `/manage-skills` archives.
 
 ---
 
@@ -194,7 +198,7 @@ This workflow is designed as a **single hub for an entire research program** —
 ## What's Included
 
 <details>
-<summary><strong>24 agents, 139 skills, 38 rules, 16 hooks</strong> (click to expand)</summary>
+<summary><strong>24 agents, 140 skills, 38 rules, 17 hooks</strong> (click to expand)</summary>
 
 ### Agents (`.agents/agents/`)
 
@@ -354,6 +358,7 @@ This workflow is designed as a **single hub for an entire research program** —
 | `/submission-disclosures` | Generate the submission-time disclosure block for a manuscript — the AI-use disclosure statement matched... |
 | `/syllabus` | Build or restructure a course syllabus from a topic list or reading list — course description +... |
 | `/sympy` | Use this skill when working with symbolic mathematics in Python. This skill should be used for symbolic... |
+| `/sync-upstream` | Scan GangPan94/antigravity-academic-suite for upstream template updates and guide fork maintainers through a customization-safe sync... |
 | `/teach-from-paper` | Turn a research paper into teaching materials — a lecture outline, the 3-5 results worth presenting (with... |
 | `/translate-to-quarto` | Translate a Beamer `.tex` lecture to a Quarto RevealJS `.qmd` mirror. Multi-phase: TikZ extraction →... |
 | `/triage-inbox` | Triage academic email and calendar (Gmail / Google Calendar via the session's MCP) into a prioritized... |
