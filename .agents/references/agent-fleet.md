@@ -6,7 +6,7 @@ The 24 specialist subagents, what each is for, the model tier it runs at ([`mode
 
 ## High-judgment tier — `Orchestrator (Carbon)` (`gemini-4-carbon`) tier
 
-A wrong "looks fine" from one of these is expensive (a desk-reject, a hallucinated citation, a biased estimator shipped). Never demote to save cost ([`model-routing.md`](../rules/model-routing.md) anti-pattern). Use `Orchestrator (Carbon)` for session-level orchestration (pairing Gemini 4 Carbon planning with Gemini 4 Hydrogen execution instead of running pure Carbon sessions) and pin subagent frontmatter to `model: pro` (`effort: high` on the four gate agents; `effort: medium` on the specialist reviewers below).
+A wrong "looks fine" from one of these is expensive (a desk-reject, a hallucinated citation, a biased estimator shipped). Never demote to save cost ([`model-routing.md`](../rules/model-routing.md) anti-pattern). Use `Orchestrator (Carbon)` for session-level orchestration (pairing Gemini Carbon planning with Gemini Helium execution instead of running pure Carbon sessions) and pin subagent frontmatter to `model: pro` (`effort: high` on the four gate agents; `effort: medium` on the specialist reviewers below).
 
 | Agent | Frontmatter | Role | Read/Write | Disposition-aware | Dispatched by |
 |---|---|---|---|---|---|
@@ -20,7 +20,7 @@ A wrong "looks fine" from one of these is expensive (a desk-reject, a hallucinat
 | `sim-reviewer` | `model: pro`, `effort: medium` | Monte Carlo review (DGP/estimand, MCSE, coverage-vs-truth) | read-only | no | `/simulation-study` |
 | `verifier` | `model: pro`, `effort: medium` | End-to-end compile/render/deploy verification gate | read-only | no | `/commit` |
 
-## Review / critique tier — `Gemini 4 Neon (High)` (`gemini-4-neon-high`) tier, `model: pro`, `effort: high`
+## Review / critique tier — `Gemini Neon (High)` (`gemini-4-neon-high`) tier, `model: pro`, `effort: high`
 
 | Agent | Role | Read/Write | Dispatched by |
 |---|---|---|---|
@@ -31,29 +31,29 @@ A wrong "looks fine" from one of these is expensive (a desk-reject, a hallucinat
 | `pedagogy-reviewer` | Narrative arc, prerequisites, worked examples, notation, pacing | read-only | `/pedagogy-review`, `/slide-excellence` |
 | `humanize-auditor` | AI-voice tell detection (10 categories) | read-only | `/humanize` |
 
-## Apply / translate tier — `Gemini 4 Neon (Medium)` (`gemini-4-neon-medium`) tier, `model: pro`, `effort: medium`
+## Apply / translate tier — `Gemini Neon (Medium)` (`gemini-4-neon-medium`) tier, `model: pro`, `effort: medium`
 
 | Agent | Frontmatter | Role | Read/Write | Dispatched by |
 |---|---|---|---|---|
 | `beamer-translator` | `model: pro`, `effort: medium` | Beamer→Quarto slide-by-slide translation | **writes** | `/translate-to-quarto` |
 
-*(Note: `quarto-fixer` applies deterministic diffs produced by `quarto-critic`, so it is routed to the mechanical `Gemini 4 Hydrogen (Medium)` tier below.)*
+*(Note: `quarto-fixer` applies deterministic diffs produced by `quarto-critic`, so it is routed to the mechanical `Gemini Helium (Medium)` tier below.)*
 
-## Mechanical / voting tier — `Gemini 4 Hydrogen (Medium)` (`gemini-4-hydrogen-medium`) tier, `model: flash`, `effort: medium`
+## Mechanical / voting tier — `Gemini Helium (Medium)` (`gemini-helium`) tier, `model: flash`, `effort: medium`
 
-Hydrogen is never run below `medium` effort (`low` is disallowed).
+Helium is never run below `medium` effort (`low`/`minimal` is disallowed).
 
 | Agent | Frontmatter | Role | Read/Write | Dispatched by |
 |---|---|---|---|---|
 | `quarto-fixer` | `model: flash`, `effort: medium` | Applies `quarto-critic`'s diffs, re-renders, verifies | **writes** | `/qa-quarto` |
 | `promote-memory-council` | `model: flash`, `effort: medium` | Five-critic vote on `[LEARN]` promotion (generality/staleness/redundancy/evidence/format) | read-only | `/promote-memory` |
 
-## Co-math Theoretical Proof tier — `Orchestrator (Carbon)` / `Gemini 4 Neon (High)` (`effort: high`)
+## Co-math Theoretical Proof tier — `Orchestrator (Carbon)` / `Gemini Neon (High)` (`effort: high`)
 
 | Agent | Frontmatter | Role | Read/Write | Dispatched by |
 |---|---|---|---|---|
 | `project-coordinator` | `model: pro`, `effort: high` | Spawns, steers, and coordinates theoretical workstreams | read-write | `/co-math-init` |
-| `literature-reviewer` | `model: flash`, `effort: medium` | Conducts verified literature reviews and fetches papers (`Gemini 4 Hydrogen (Medium)`) | read-only | `project-coordinator` |
+| `literature-reviewer` | `model: flash`, `effort: medium` | Conducts verified literature reviews and fetches papers (`Gemini Helium (Medium)`) | read-only | `project-coordinator` |
 | `prover` | `model: pro`, `effort: high` | Drafts mathematical proofs under strict no-handwaving constraints | read-write | `project-coordinator` |
 | `coder` | `model: pro`, `effort: high` | Implements computational experiments and golden value verification | read-write | `project-coordinator` |
 | `lean-prover` | `model: pro`, `effort: high` | Formalizes results and theorems in Lean 4 | read-write | `project-coordinator` |

@@ -71,7 +71,7 @@ When removing a generic booster, note once in the report (not the diff) that if 
 | Cadenced instruction re-insertion (`"reminder: ..." every N turns`) | Retention crutch for small-context / forgetful models | Remove repetition and re-test on long sessions |
 | Unbacked time/token limits (`"you have 10 minutes"`, `"tokens are limited, stop early"`) | Can make the model prematurely cut work short | `flag`: verify whether the harness enforces a real budget; keep if real, remove or correct if fictional |
 
-**Signals:** prior-generation model IDs listed in [`../../../references/model-versions.md`](../../../references/model-versions.md) (`gemini-1\.5|gemini-2\.0|gemini-3\.|gemini-4-argon`); `hold (all )?(findings|results)|don't narrate|no interim`; `OCR|crop|zoom` pre-passes; `never use (bullets|headers|bold)|no (bullet|header)`; `reminder:` on a cadence; `now|no longer|instead of` on behavioral rules; `by default|always.*delegat|fan(s|ning)? out`; `double-?check|re-?verify|verify (twice|again|your work)`; `you (only )?have .* (seconds?|minutes?|tokens)|running out of (time|context|tokens)`.
+**Signals:** prior-generation model IDs listed in [`../../../references/model-versions.md`](../../../references/model-versions.md) (`gemini-1\.5|gemini-2\.0|gemini-3\.|gemini-4-argon|gemini-4-hydrogen`); `hold (all )?(findings|results)|don't narrate|no interim`; `OCR|crop|zoom` pre-passes; `never use (bullets|headers|bold)|no (bullet|header)`; `reminder:` on a cadence; `now|no longer|instead of` on behavioral rules; `by default|always.*delegat|fan(s|ning)? out`; `double-?check|re-?verify|verify (twice|again|your work)`; `you (only )?have .* (seconds?|minutes?|tokens)|running out of (time|context|tokens)`.
 
 ### 1e. Prohibition clusters — judge by provenance
 

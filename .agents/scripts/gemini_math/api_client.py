@@ -10,8 +10,8 @@ def map_model_name(model_name: str) -> str:
     # Strip parentheticals like "(High)" or "(Medium)" after checking full string
     name = raw.split('(')[0].strip()
 
-    # Map to standard public Gemini API model IDs (check Hydrogen/Flash before generic gemini-4/pro)
-    if "hydrogen" in raw or "flash" in raw:
+    # Map to standard public Gemini API model IDs (check Helium/Hydrogen/Flash before generic gemini-4/pro)
+    if "helium" in raw or "hydrogen" in raw or "flash" in raw:
         return "gemini-2.5-flash"
     elif "carbon" in raw or "argon" in raw or "neon" in raw or "orchestrator" in raw or "pro" in raw or "gemini-4" in raw or "gemini-3" in raw:
         return "gemini-2.5-pro"
@@ -28,9 +28,9 @@ def call_gemini(prompt: str, model_name: str = "gemini-2.5-pro", effort: str = "
 
     # Map effort levels to thinkingBudget (in tokens)
     # gemini-2.5-pro uses thinkingConfig for reasoning
-    # Enforce >= medium floor for Hydrogen / Flash tier
+    # Enforce >= medium floor for Helium / Hydrogen / Flash tier
     effort_lower = effort.lower()
-    if ("hydrogen" in model_name.lower() or "flash" in mapped_model.lower()) and effort_lower == "low":
+    if ("helium" in model_name.lower() or "hydrogen" in model_name.lower() or "flash" in mapped_model.lower()) and effort_lower in ("low", "minimal"):
         effort_lower = "medium"
 
     thinking_budget = 0

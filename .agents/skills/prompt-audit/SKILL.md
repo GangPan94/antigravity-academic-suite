@@ -38,7 +38,7 @@ Instruction files (`GEMINI.md`, `AGENTS.md`, `MEMORY.md`, `.agents/rules/`, `.ag
 
 State both assumptions at the top of the report instead of pausing to ask:
 1. **Scope:** If the request names files or directories, audit those; otherwise audit the whole working directory's prompt surface. User-level config (such as `~/.gemini/config/`) is in scope only when named in the request. List any skipped or out-of-project files beside the scope note.
-2. **Target model:** Resolve in order: user-named model → documented migration destination → newest model referenced in the repository → current flagship tier in [`../../references/model-versions.md`](../../references/model-versions.md). For Antigravity configuration files, audit against the active session tier and respect **paired planner vs. fast-executor** splits (for example, Orchestrator (Carbon) / Gemini 4 Neon for planning vs. Gemini 4 Hydrogen for execution): do not propose deleting a guardrail still needed by a lighter execution tier without calling out the tier difference.
+2. **Target model:** Resolve in order: user-named model → documented migration destination → newest model referenced in the repository → current flagship tier in [`../../references/model-versions.md`](../../references/model-versions.md). For Antigravity configuration files, audit against the active session tier and respect **paired planner vs. fast-executor** splits (for example, Orchestrator (Carbon) / Gemini Neon for planning vs. Gemini Helium for execution): do not propose deleting a guardrail still needed by a lighter execution tier without calling out the tier difference.
 
 ### Step 1 — Inventory the prompt surface
 

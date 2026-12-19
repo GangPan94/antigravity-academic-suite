@@ -15,7 +15,7 @@ Produce a state snapshot that the next session (yours, or a collaborator's, or a
 
 ## When to use
 
-- Before a long break, model-tier switch (Orchestrator (Carbon) ↔ Gemini 4 Neon ↔ Gemini 4 Hydrogen), or end of a working day.
+- Before a long break, model-tier switch (Orchestrator (Carbon) ↔ Gemini Neon ↔ Gemini Helium), or end of a working day.
 - Before auto-compaction would otherwise discard mid-plan context (paired with the PreCompact hook).
 - Before handing off to a collaborator on the same repo.
 - After completing a chunk of a multi-session plan, when "where am I" is the first question the next session will ask.
@@ -159,12 +159,12 @@ If memory candidates were proposed, summarise which (if any) the user accepted.
 **Result:** Next session: start a fresh Antigravity session — the handoff hook hands it `quality_reports/checkpoints/2026-04-27_v180-polisci.md` — and start at action 1.
 
 ### Example 2 — Mid-plan model switch
-**User says:** "I want to switch to Gemini 4 Hydrogen (Medium) for the doc edits — checkpoint first"
+**User says:** "I want to switch to Gemini Helium (Medium) for the doc edits — checkpoint first"
 **Actions:**
 1. Capture state.
 2. Write checkpoint with `status: paused`.
 3. Skip memory proposal (small lift — just resuming on a different model).
-**Result:** State is on disk; the Hydrogen session reads the checkpoint and continues without reloading the full plan.
+**Result:** State is on disk; the Helium session reads the checkpoint and continues without reloading the full plan.
 
 ## Troubleshooting
 

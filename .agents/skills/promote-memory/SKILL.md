@@ -79,7 +79,7 @@ Five `Agent` invocations in parallel, one per critic, each in a fresh context:
 - **Evidence critic** — context: the candidate entry only. Vote based on whether the entry self-describes its motivation.
 - **Format critic** — context: the candidate entry + [`.agents/rules/meta-governance.md`](../../rules/meta-governance.md) for the schema reference.
 
-Use the **Gemini 4 Hydrogen (Medium)** tier (`model: flash`, `effort: medium`) for all five critics (per [`.agents/rules/model-routing.md`](../../rules/model-routing.md): mechanical review work; never below `medium`). Override via the agent's `model:` field (`pro`) if you want **Gemini 4 Neon (High)** for harder calls.
+Use the **Gemini Helium (Medium)** tier (`model: flash`, `effort: medium`) for all five critics (per [`.agents/rules/model-routing.md`](../../rules/model-routing.md): mechanical review work; never below `medium`). Override via the agent's `model:` field (`pro`) if you want **Gemini Neon (High)** for harder calls.
 
 ### Step 3: Aggregate votes
 
@@ -135,7 +135,7 @@ Do **not** auto-promote — even on 5-of-5 YES votes. The user's approval is the
 
 - [`.agents/rules/meta-governance.md`](../../rules/meta-governance.md) — the two-tier memory contract this skill operationalizes.
 - [`.agents/agents/promote-memory-council.md`](../../agents/promote-memory-council.md) — the five-critic implementation (one agent file with five role specs, dispatched in parallel via the `invoke_subagent` tool).
-- [`.agents/rules/model-routing.md`](../../rules/model-routing.md) — why critics default to Gemini 4 Hydrogen (Medium).
+- [`.agents/rules/model-routing.md`](../../rules/model-routing.md) — why critics default to Gemini Helium (Medium).
 - `/learn` (existing skill) — captures new `[LEARN]` entries; pairs with `/promote-memory` (which decides what graduates).
 
 ## Source of candidates (v2.5)
