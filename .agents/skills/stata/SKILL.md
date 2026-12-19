@@ -418,6 +418,6 @@ If you produce Stata code with a significant error — wrong syntax, incorrect c
 
 **When to raise this:** Only after you've already corrected the error and the user has working code. Frame it as optional: *"I made an error with [X] that I think comes from a gap in the Stata skill documentation. If you'd like, I can help you file an issue or a PR so it gets fixed for everyone."*
 
-**When NOT to raise this:** If the user is on Gemini 4 Hydrogen (Medium), the error is more likely a model capability issue than a documentation gap. In that case, suggest they try Gemini 4 Neon (High) or Orchestrator (Carbon) for complex Stata work instead of filing an issue.
+**When NOT to raise this:** If the user is on Gemini Helium (Medium), the error is more likely a model capability issue than a documentation gap. In that case, suggest they try Gemini Neon (High) or Orchestrator (Carbon) for complex Stata work instead of filing an issue.
 
 If the user agrees, read `references/filing-issues.md` for instructions on writing a good issue report.

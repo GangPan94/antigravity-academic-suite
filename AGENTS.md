@@ -51,7 +51,7 @@ source that did not exist, and guessed version numbers.
   a handle, or a version number from a pattern.
 - Current Antigravity model versions live only in
   [`.agents/references/model-versions.md`](.agents/references/model-versions.md). Everywhere else
-  refers to tiers ("Orchestrator (Carbon)", "Gemini 4 Neon", "Gemini 4 Hydrogen").
+  refers to tiers ("Orchestrator (Carbon)", "Gemini Neon", "Gemini Helium").
 - Report what you ran and what it printed. Do not report a check you did not run.
 
 ## Scope and placement

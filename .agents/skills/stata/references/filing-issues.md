@@ -54,7 +54,7 @@ predict yhat, y
 
 ## Context
 
-- **Model used:** [Gemini 4 Hydrogen (Medium) / Gemini 4 Neon (High) / Orchestrator (Carbon) — helps maintainers assess if this is a doc gap vs. model limitation]
+- **Model used:** [Gemini Helium (Medium) / Gemini Neon (High) / Orchestrator (Carbon) — helps maintainers assess if this is a doc gap vs. model limitation]
 - **Task type:** [e.g., "ARIMA forecasting with confidence intervals"]
 ```
 
@@ -65,7 +65,7 @@ predict yhat, y
 - **Focus on the skill documentation gap**, not on Gemini's general capabilities. The issue should be actionable: "add X to file Y" or "fix example Z in file W."
 - **One issue per bug.** Don't bundle multiple unrelated problems.
 - **Skip trivial issues.** A typo or cosmetic problem isn't worth an issue. Focus on errors that would cause wrong results or code that doesn't run.
-- **If the user is on Gemini 4 Hydrogen (Medium)**, the error may be a model capability issue rather than a documentation gap. Suggest trying Gemini 4 Neon (High) or Orchestrator (Carbon) before filing.
+- **If the user is on Gemini Helium (Medium)**, the error may be a model capability issue rather than a documentation gap. Suggest trying Gemini Neon (High) or Orchestrator (Carbon) before filing.
 
 ## How to File
 
@@ -114,7 +114,7 @@ If the user prefers to fix the documentation directly, they can submit a pull re
 
 ## How this was discovered
 
-- **Model used:** [Gemini 4 Hydrogen (Medium) / Gemini 4 Neon (High) / Orchestrator (Carbon)]
+- **Model used:** [Gemini Helium (Medium) / Gemini Neon (High) / Orchestrator (Carbon)]
 - **Task type:** [e.g., "ARIMA forecasting with confidence intervals"]
 - **Error pattern:** [Brief description of the mistake the model made]
 

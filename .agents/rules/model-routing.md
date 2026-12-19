@@ -6,14 +6,14 @@ paths:
 
 # Per-Agent Model Routing (architect/editor split)
 
-**Match model tier to the cognitive demand of the work.** Reserve `Orchestrator (Carbon)` (`gemini-4-carbon`) for high-judgment and reasoning work; default review/critique to `Gemini 4 Neon (High)` (`gemini-4-neon-high`); route mechanical work to `Gemini 4 Hydrogen (Medium)` (`gemini-4-hydrogen-medium`). **Never use `Gemini 4 Hydrogen (Medium)` below `medium` effort.**
+**Match model tier to the cognitive demand of the work.** Reserve `Orchestrator (Carbon)` (`gemini-4-carbon`) for high-judgment and reasoning work; default review/critique to `Gemini Neon (High)` (`gemini-4-neon-high`); route mechanical work to `Gemini Helium (Medium)` (`gemini-helium`). **Never use `Gemini Helium (Medium)` below `medium` effort.**
 
 ## The 70/20/10 routing pattern
 
 | Share | Tier | Model ID (`swarm` / CLI) | Subagent Frontmatter | Use for |
 |---:|---|---|---|---|
-| ~70% | **Gemini 4 Hydrogen (Medium)** | `gemini-4-hydrogen-medium` | `model: flash`, `effort: medium` | Mechanical work — file renames, citation-format conversion, TikZ extraction, bib validation, proofread-fix application (`quarto-fixer`, `promote-memory-council`, `literature-reviewer`), simple grep / file lookups |
-| ~20% | **Gemini 4 Neon (High)** | `gemini-4-neon-high` *(or `gemini-4-neon-medium`)* | `model: pro`, `effort: high` *(or `medium`)* | Review, critique, and translation — `r-reviewer`, `r-package-reviewer`, `slide-auditor`, `proofreader`, `pedagogy-reviewer`, `humanize-auditor`, `beamer-translator`, `coder`, `lean-prover` |
+| ~70% | **Gemini Helium (Medium)** | `gemini-helium` | `model: flash`, `effort: medium` | Mechanical work — file renames, citation-format conversion, TikZ extraction, bib validation, proofread-fix application (`quarto-fixer`, `promote-memory-council`, `literature-reviewer`), simple grep / file lookups |
+| ~20% | **Gemini Neon (High)** | `gemini-4-neon-high` *(or `gemini-4-neon-medium`)* | `model: pro`, `effort: high` *(or `medium`)* | Review, critique, and translation — `r-reviewer`, `r-package-reviewer`, `slide-auditor`, `proofreader`, `pedagogy-reviewer`, `humanize-auditor`, `beamer-translator`, `coder`, `lean-prover` |
 | ~10% | **Orchestrator (Carbon)** | `gemini-4-carbon` *(direct subagent fallback: `gemini-4-neon-high`)* | `model: pro`, `effort: high` *(or `medium`)* | High-judgment work — `editor`, `methods-referee`, `domain-referee`, `claim-verifier`, `quarto-critic`, `tikz-reviewer`, `domain-reviewer`, `sim-reviewer`, `verifier`, `project-coordinator`, `prover`, `paper-reviewer` |
 
 Set per-agent via `model:` and `effort:` in the agent's YAML frontmatter (using Antigravity's subagent tier tokens `pro` / `flash` / `inherit`):
@@ -26,25 +26,25 @@ effort: high
 ---
 ```
 
-Set per-skill via `model:` or inherit default. For native `swarm` workers, pass the explicit model ID (`gemini-4-neon-high`, `gemini-4-hydrogen-medium`) or omit `model` to inherit the active session model (e.g., `Orchestrator (Carbon)`).
+Set per-skill via `model:` or inherit default. For native `swarm` workers, pass the explicit model name/ID (`Gemini Neon (High)` / `gemini-4-neon-high`, `Gemini Helium (Medium)` / `gemini-helium`) or omit `model` to inherit the active session model (e.g., `Orchestrator (Carbon)`).
 
-## Why Orchestrator (Carbon) instead of pure Carbon sessions (and the Hydrogen >= Medium floor)
+## Why Orchestrator (Carbon) instead of pure Carbon sessions (and the Helium >= Medium floor)
 
-- **Why `Orchestrator (Carbon)` over pure Carbon sessions:** Pure `Gemini 4 Carbon` sessions burn more quota and run slower than paired execution. `Orchestrator (Carbon)` (`gemini-4-carbon` planner + `Gemini 4 Hydrogen` executor) routes high-judgment read-only planning and gate decisions through Carbon while delegating execution turns to Hydrogen, achieving near-Carbon quality with ~24% less quota and ~19% faster completion. For direct subagent fan-outs where Orchestrator pairing is not used, `Gemini 4 Neon (High)` (`gemini-4-neon-high`) provides sustainable **daily-reset** high reasoning. <!-- model-allow -->
-- **Hydrogen effort floor (`>= medium`):** Never drop `Gemini 4 Hydrogen (Medium)` below `medium` effort (`gemini-4-hydrogen-low` / `Gemini 4 Hydrogen (Low)` is disallowed). `Gemini 4 Hydrogen (Medium)` is the strict floor so mechanical edits, literature extraction, and council votes stay reliable without quality regressions. <!-- model-allow -->
+- **Why `Orchestrator (Carbon)` over pure Carbon sessions:** Pure `Gemini Carbon` sessions burn more quota and run slower than paired execution. `Orchestrator (Carbon)` (`gemini-4-carbon` planner + `Gemini Helium` executor) routes high-judgment read-only planning and gate decisions through Carbon while delegating execution turns to Helium, achieving near-Carbon quality with ~24% less quota and ~19% faster completion. For direct subagent fan-outs where Orchestrator pairing is not used, `Gemini Neon (High)` (`gemini-4-neon-high`) provides sustainable **daily-reset** high reasoning. <!-- model-allow -->
+- **Helium effort floor (`>= medium`):** Never drop `Gemini Helium (Medium)` below `medium` effort (`gemini-helium-low` / `Gemini Helium (Low)` / `Minimal` is disallowed). `Gemini Helium (Medium)` is the strict floor so mechanical edits, literature extraction, and council votes stay reliable without quality regressions. <!-- model-allow -->
 
 ## The effort axis (the first cost lever)
 
-Model tier is the second cost lever; **effort is the first.** Every model runs at an effort level (`low / medium / high / xhigh`), and lowering effort on Pro/Neon is cheaper than dropping a tier — reach for it first (while respecting the `>= medium` floor on Hydrogen).
+Model tier is the second cost lever; **effort is the first.** Every model runs at an effort level (`minimal / low / medium / high / xhigh`), and lowering effort on Pro/Neon is cheaper than dropping a tier — reach for it first (while respecting the `>= medium` floor on Helium).
 
-- **`Orchestrator (Carbon)` / `Gemini 4 Neon (High)` defaults to `high`** effort for deep reasoning and complex judgment.
-- **Mechanical work (Hydrogen tier)** → **`medium` (strict floor)** or `high`; never `low`.
+- **`Orchestrator (Carbon)` / `Gemini Neon (High)` defaults to `high`** effort for deep reasoning and complex judgment.
+- **Mechanical work (Helium tier)** → **`medium` (strict floor)** or `high`; never `low` or `minimal`.
 - **Review and judgment (Neon tier)** → `high` (default) or `medium` (apply/translate).
-- **The hardest runs** (deep refactors, the toughest `/review-paper --peer`, hard proofs) → `xhigh` (supported on Neon and Hydrogen).
+- **The hardest runs** (deep refactors, the toughest `/review-paper --peer`, hard proofs) → `xhigh` (supported on Neon and Helium).
 
 ## Routing recipe per task type
 
-### Mechanical (`Gemini 4 Hydrogen (Medium)`)
+### Mechanical (`Gemini Helium (Medium)`)
 
 - **TikZ → SVG extraction** (`extract-tikz`'s execution agent).
 - **Bib formatting / citation rewrites** (`validate-bib`'s mechanical fix path).
@@ -54,7 +54,7 @@ Model tier is the second cost lever; **effort is the first.** Every model runs a
 - **Proofread fix application** (when the fix is "replace X with Y" mechanically).
 - **File rename / search-and-replace operations.**
 
-### Review / critique (`Gemini 4 Neon (High)` / `Gemini 4 Neon (Medium)`)
+### Review / critique (`Gemini Neon (High)` / `Gemini Neon (Medium)`)
 
 - **R code & package review** (`r-reviewer`, `r-package-reviewer`).
 - **Slide layout audit** (`slide-auditor`).

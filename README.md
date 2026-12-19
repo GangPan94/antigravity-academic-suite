@@ -4,7 +4,7 @@
 [![Changelog](https://img.shields.io/badge/See-CHANGELOG-blue.svg)](CHANGELOG.md)
 [![Contributing](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](.github/CONTRIBUTING.md)
 
-> **Production-Grade Academic Agent Harness.** An integrated multi-agent environment for empirical and theoretical academic research — featuring **140 modular skills**, **24 specialized agents**, **38 rule engines**, **18 lifecycle hooks**, and native **WRDS MCP server** integration.
+> **Production-Grade Academic Agent Harness.** An integrated multi-agent environment for empirical and theoretical academic research — featuring **141 modular skills**, **24 specialized agents**, **38 rule engines**, **18 lifecycle hooks**, and native **WRDS MCP server** integration.
 
 A ready-to-fork foundation for AI-assisted academic research. You describe what you want — from empirical econometric estimation, SEC EDGAR filing extraction, and WRDS database queries to Lean 4 theorem proving, Cochrane-style paper writing, and 7-pass adversarial peer review — and Antigravity plans the approach, orchestrates specialized agents, verifies quality gates, and presents journal-ready deliverables.
 
@@ -157,11 +157,11 @@ It covers:
 
 The guide covers Antigravity's latest capabilities:
 
-- **Model lineup** — Powered by Google's latest Gemini models (`Orchestrator (Carbon)`, `Gemini 4 Neon (High)`, and `Gemini 4 Hydrogen (Medium)`), optimized for long-context academic reasoning (up to 1M+ tokens), multimodal analysis, and high-performance code/LaTeX execution.
+- **Model lineup** — Powered by Google's latest Gemini models (`Orchestrator (Carbon)`, `Gemini Neon (High)`, and `Gemini Helium (Medium)`), optimized for long-context academic reasoning (up to 1M+ tokens), multimodal analysis, and high-performance code/LaTeX execution.
 - **Effort levels** — Configurable thinking effort levels (`low` / `medium` / `high`) to balance execution speed versus deep analytical reasoning during long research sessions.
 - **`/goal <verifiable condition>`** — keep working across turns until a fast model confirms the condition holds. Pairs with `/commit` quality gates for verified-end-state runs.
 - **`antigravity agents` dashboard** — single screen for parallel review work (`/review-paper --peer`, `/slide-excellence`).
-- **Cost-Conscious Composition** — prompt-cache TTL (5-min default on API keys; **1-hour automatic on Antigravity subscriptions**), 70/20/10 model routing (`Gemini 4 Hydrogen (Medium)` / `Gemini 4 Neon (High)` / `Orchestrator (Carbon)`), `/cost` + `/usage` monitoring.
+- **Cost-Conscious Composition** — prompt-cache TTL (5-min default on API keys; **1-hour automatic on Antigravity subscriptions**), 70/20/10 model routing (`Gemini Helium (Medium)` / `Gemini Neon (High)` / `Orchestrator (Carbon)`), `/cost` + `/usage` monitoring.
 - **Skill frontmatter** — `effort`, `context: fork`, `agent`, `hooks`, `disable-model-invocation`, `disallowed-tools` (the *actual* tool restriction — `allowed-tools` only pre-approves), `paths` (glob-scoped auto-activation), and dynamic content (`$ARGUMENTS`, `!command` syntax)
 - **Permission modes** — Normal, Auto-accept, Plan, Auto (classifier-gated sandbox and approval mode), Bypass
 - **Hook handler types** — command, prompt, and HTTP handlers with 20+ hook events; hooks see `effort.level` and `$ANTIGRAVITY_EFFORT`
@@ -198,7 +198,7 @@ This workflow is designed as a **single hub for an entire research program** —
 ## What's Included
 
 <details>
-<summary><strong>24 agents, 140 skills, 38 rules, 18 hooks</strong> (click to expand)</summary>
+<summary><strong>24 agents, 141 skills, 38 rules, 18 hooks</strong> (click to expand)</summary>
 
 ### Agents (`.agents/agents/`)
 
@@ -317,6 +317,7 @@ This workflow is designed as a **single hub for an entire research program** —
 | `/polars` | Fast in-memory DataFrame library for datasets that fit in RAM. Use when pandas is too slow but data still... |
 | `/power-analysis` | Compute statistical power, required sample size, and minimum detectable effect (MDE) for a study design,... |
 | `/preregister` | Draft a structured preregistration document (OSF, AsPredicted, or AEA RCT Registry style) from a research... |
+| `/prompt-audit` | Audit Antigravity instruction files, rules, skills, subagent definitions, and LLM prompts for dated... |
 | `/promote-memory` | Review candidate learnings in Antigravity's native auto memory... |
 | `/proof-readability` | Improve the readability and exposition of mathematical proofs that are |
 | `/proofread` | Read-only proofreading pass over lecture `.tex` or `.qmd` files. Checks grammar, typos, overflow,... |
@@ -431,7 +432,7 @@ Rules use path-scoped loading: **always-on** rules load every session; **path-sc
 | `cross-artifact-review` | `master_supporting_docs/`, `.tex`, `.qmd` | Paper ↔ code dependency graph; auto-invokes `/review-r` + `/audit-reproducibility` |
 | `post-flight-verification` | Skills generating factual claims | Chain-of-Verification protocol with a fresh-context verifier |
 | `summary-parity` | `CHANGELOG.md`, `README.md`, `.qmd`, skill/rule/agent `.md` | Anti-whack-a-mole: re-verify summaries against their bodies |
-| `model-routing` | `.agents/agents/**/*.md`, `.agents/skills/**/SKILL.md` | 70/20/10 architect/editor split (`Gemini 4 Hydrogen (Medium)` / `Gemini 4 Neon (High)` / `Orchestrator (Carbon)`) |
+| `model-routing` | `.agents/agents/**/*.md`, `.agents/skills/**/SKILL.md` | 70/20/10 architect/editor split (`Gemini Helium (Medium)` / `Gemini Neon (High)` / `Orchestrator (Carbon)`) |
 | `review-fencing` | `.tex`/`.qmd`, `master_supporting_docs/`, `quality_reports/` audit dirs, `claim-verifier.md` | Reviewer independence is a property of the environment — neutral copy outside the checkout, prior verdicts excluded, own reading first |
 | `stata-code-conventions` | `**/*.do`, `scripts/stata/**` | Stata header scaffold, numbered pipeline, esttab, clustering discipline, AEA compliance |
 | `simulation-conventions` | `**/*simulation*.R`, `**/*_sim.R`, `explorations/**` | Monte Carlo discipline: DGP/estimand, L'Ecuyer seeding, Monte Carlo SE, coverage-vs-truth, raw-result storage |

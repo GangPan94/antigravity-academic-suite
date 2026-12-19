@@ -62,8 +62,8 @@ for f in "${SURFACES[@]}"; do
 import sys, re
 line = sys.argv[1]
 patterns = [
-    r'gemini-[0-9]+(?:\.[0-9]+)?-[a-z0-9-]+(?: ?\([A-Za-z]+\))?',
-    r'Gemini [0-9]+(?:\.[0-9]+)? (?:Carbon|Argon|Neon|Hydrogen|Flash|Pro)(?: \([A-Za-z]+\))?',
+    r'gemini-(?:[0-9]+(?:\.[0-9]+)?-[a-z0-9-]+|(?:carbon|argon|neon|helium|hydrogen)(?:-[a-z0-9-]+)?)(?: ?\([A-Za-z]+\))?',
+    r'Gemini (?:(?:[0-9]+(?:\.[0-9]+)? )?(?:Carbon|Argon|Neon|Helium|Hydrogen)|[0-9]+(?:\.[0-9]+)? (?:Flash|Pro))(?: \([A-Za-z]+\))?',
     r'Orchestrator \((?:Carbon|Argon|Neon)\)',
 ]
 for pat in patterns:
@@ -87,26 +87,26 @@ for pat in patterns:
             echo "      → $(echo "$text" | sed -E 's/^[[:space:]]+//' | cut -c1-110)" >&2
             drift=1
         done <<< "$matches"
-    done < <(grep -nE "gemini-[0-9]+(\.[0-9]+)?-[a-z0-9-]+|Gemini [0-9]+(\.[0-9]+)? (Carbon|Argon|Neon|Hydrogen|Flash|Pro)|Orchestrator \((Carbon|Argon|Neon)\)" "$REPO/$f")
+    done < <(grep -nE "gemini-([0-9]+(\.[0-9]+)?-[a-z0-9-]+|(carbon|argon|neon|helium|hydrogen)(-[a-z0-9-]+)?)|Gemini (([0-9]+(\.[0-9]+)? )?(Carbon|Argon|Neon|Helium|Hydrogen)|[0-9]+(\.[0-9]+)? (Flash|Pro))|Orchestrator \((Carbon|Argon|Neon)\)" "$REPO/$f")
 done
 
-# Enforce Hydrogen >= medium floor: disallow gemini-4-hydrogen-low / Gemini 4 Hydrogen (Low)
-HYDROGEN_LOW_ALLOW='never|disallowed|banned|do not|below medium|model-allow'
-HYDROGEN_SCAN_FILES=()
+# Enforce fast-tier (Helium / legacy Hydrogen) >= medium floor: disallow Low / Minimal
+FAST_LOW_ALLOW='never|disallowed|banned|do not|below medium|model-allow'
+FAST_SCAN_FILES=()
 for f in "${SURFACES[@]}" ".agents/references/agent-fleet.md"; do
-    [ -f "$REPO/$f" ] && HYDROGEN_SCAN_FILES+=("$REPO/$f")
+    [ -f "$REPO/$f" ] && FAST_SCAN_FILES+=("$REPO/$f")
 done
 for f in "$REPO"/.agents/agents/*.md; do
-    [ -f "$f" ] && HYDROGEN_SCAN_FILES+=("$f")
+    [ -f "$f" ] && FAST_SCAN_FILES+=("$f")
 done
-for target in "${HYDROGEN_SCAN_FILES[@]}"; do
+for target in "${FAST_SCAN_FILES[@]}"; do
     rel="${target#"$REPO/"}"
     while IFS=: read -r lineno text; do
-        echo "$text" | grep -qiE "$HYDROGEN_LOW_ALLOW" && continue
-        echo "  $rel:$lineno  uses disallowed sub-medium Hydrogen tier (Hydrogen must be >= medium)" >&2
+        echo "$text" | grep -qiE "$FAST_LOW_ALLOW" && continue
+        echo "  $rel:$lineno  uses disallowed sub-medium Helium/Hydrogen tier (must be >= medium)" >&2
         echo "      → $(echo "$text" | sed -E 's/^[[:space:]]+//' | cut -c1-110)" >&2
         drift=1
-    done < <(grep -niE "gemini-4-hydrogen-low|Gemini 4 Hydrogen \(Low\)" "$target")
+    done < <(grep -niE "gemini-(4-)?(helium|hydrogen)-(low|minimal)|Gemini (4 )?(Helium|Hydrogen) \((Low|Minimal)\)" "$target")
 done
 
 # Superlative drift: "newest model" / "most capable" claims are SEMANTIC, not
@@ -121,7 +121,7 @@ for f in "${SURFACES[@]}"; do
         # Ignore tier-relative superlative
         echo "$text" | grep -qiE "newest (pro|low)" && continue
         # Only flag lines naming a versioned tier
-        echo "$text" | grep -qiE "gemini-[0-9]+(\.[0-9]+)?-[a-z0-9-]+|Gemini [0-9]+(\.[0-9]+)? (Carbon|Argon|Neon|Hydrogen|Flash|Pro)|Orchestrator \((Carbon|Argon|Neon)\)" || continue
+        echo "$text" | grep -qiE "gemini-([0-9]+(\.[0-9]+)?-[a-z0-9-]+|(carbon|argon|neon|helium|hydrogen)(-[a-z0-9-]+)?)|Gemini (([0-9]+(\.[0-9]+)? )?(Carbon|Argon|Neon|Helium|Hydrogen)|[0-9]+(\.[0-9]+)? (Flash|Pro))|Orchestrator \((Carbon|Argon|Neon)\)" || continue
         # Explicit escape via inline comment
         echo "$text" | grep -q "model-allow" && continue
         echo "  $f:$lineno  superlative claim may be stale (top tier is now '$TOP_TIER'):" >&2

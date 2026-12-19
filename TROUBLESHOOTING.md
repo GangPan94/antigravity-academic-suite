@@ -47,12 +47,12 @@ The template's `.agents/settings.json` pre-approves common read/edit/search tool
 
 If you want to configure the model used by Antigravity or individual agents:
 
-- **Check `ANTIGRAVITY_MODEL` env:** `echo $ANTIGRAVITY_MODEL` — you can set this in your environment to override the default model (e.g., `Orchestrator (Carbon)` / `gemini-4-carbon`, `Gemini 4 Neon (High)` / `gemini-4-neon-high`, or `Gemini 4 Hydrogen (Medium)` / `gemini-4-hydrogen-medium`).
+- **Check `ANTIGRAVITY_MODEL` env:** `echo $ANTIGRAVITY_MODEL` — you can set this in your environment to override the default model (e.g., `Orchestrator (Carbon)` / `gemini-4-carbon`, `Gemini Neon (High)` / `gemini-4-neon-high`, or `Gemini Helium (Medium)` / `gemini-helium`).
 - **Check `.agents/settings.json` and `.agents/settings.local.json`** for any `model:` override at the project layer.
-- **Check agent frontmatter:** `grep -rn "model:" .agents/agents/` — agents can pin specific tier tokens (`pro`, `flash`, or `inherit`) plus `effort:` (`high` or `medium`; never below `medium` for Hydrogen).
+- **Check agent frontmatter:** `grep -rn "model:" .agents/agents/` — agents can pin specific tier tokens (`pro`, `flash`, or `inherit`) plus `effort:` (`high` or `medium`; never below `medium` for Helium).
 - **Check CI:** any GitHub Actions or other CI that calls `antigravity -p` with `--model`.
 
-Recommended models: `Gemini 4 Hydrogen (Medium)` (`gemini-4-hydrogen-medium`, never below `medium` effort) as the fast, cost-efficient mechanical tier model, `Gemini 4 Neon (High)` (`gemini-4-neon-high`) for review and critique, and `Orchestrator (Carbon)` (`gemini-4-carbon`) for high-judgment reasoning, auditing, and complex analysis (saving ~24% quota and running faster than pure Carbon sessions).
+Recommended models: `Gemini Helium (Medium)` (`gemini-helium`, never below `medium` effort) as the fast, cost-efficient mechanical tier model, `Gemini Neon (High)` (`gemini-4-neon-high`) for review and critique, and `Orchestrator (Carbon)` (`gemini-4-carbon`) for high-judgment reasoning, auditing, and complex analysis (saving ~24% quota and running faster than pure Carbon sessions).
 
 ### `/coarse-review` and other `antigravity -p` skills credit pools
 

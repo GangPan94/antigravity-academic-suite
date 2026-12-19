@@ -15,7 +15,7 @@ Produce a state snapshot that the next session (yours, or a collaborator's, or a
 
 ## When to use
 
-- Before a long break, model switch (Opus ↔ Sonnet ↔ Haiku), or end of a working day.
+- Before a long break, model-tier switch (Orchestrator (Carbon) ↔ Gemini Neon ↔ Gemini Helium), or end of a working day.
 - Before auto-compaction would otherwise discard mid-plan context (paired with the PreCompact hook).
 - Before handing off to a collaborator on the same repo.
 - After completing a chunk of a multi-session plan, when "where am I" is the first question the next session will ask.
@@ -39,7 +39,7 @@ Read, in this order:
 3. **MEMORY.md** root — read the table of `[LEARN]` entries already on disk so you don't propose duplicates.
 4. **Git state** — `git log --oneline -20`, `git status -s`, `git branch --show-current`. Capture: current branch, last 5 subjects, uncommitted file count.
 5. **Working files** — `git diff --stat HEAD` to see which files changed in this session (skip if branch is freshly cut; just say "no in-session edits").
-6. **Active TODOs** — if a TodoWrite list is in flight in this session, capture the in-progress + next-pending items.
+6. **Active checklist** — if an in-session step list (`update_steps`) is in flight, capture the in-progress + next-pending items.
 7. **In-flight background work** — anything this session started and did *not* wait for: a long-running compute job, a scheduled routine (`.agents/references/scheduled-routines.md`), a queued render or compile, an external review still out with a referee or another model. For each, record four things: what is running, where its artifacts land, the command that checks on it, and the verdict that ends it.
 
 If any of these reads fails (file missing), record "(none on disk)" rather than fabricating content.
@@ -130,9 +130,9 @@ Print, to chat:
 ✓ Checkpoint saved: quality_reports/checkpoints/YYYY-MM-DD_<slug>.md
   Branch: <branch>     Status: <in_progress|paused|ready-to-merge>
   Active plan: <path or none>     Open questions: <count>
-  Resume: the next fresh `claude` here receives this checkpoint once from the session-handoff
+  Resume: the next fresh session here receives this checkpoint once from the session-handoff
           hook (within 7 days, unless a newer checkpoint or /compress-session note is written
-          first). After that, or in `claude --continue` (which does not deliver it), tell Claude
+          first). After that, or when resuming an existing conversation, tell Antigravity
           to read this file or paste its "Resume prompt".
 ```
 
@@ -156,15 +156,15 @@ If memory candidates were proposed, summarise which (if any) the user accepted.
 3. Capture: branch `feat/v1.8.0-polisci-apr2026`, 4 commits ahead of main, 8 files modified.
 4. Write `quality_reports/checkpoints/2026-04-27_v180-polisci.md` with file pointers to the half-drafted `methods-referee.md` and the un-started `journal-profiles.md` poli-sci block.
 5. Propose 1 candidate `[LEARN:scope]` entry on the linear-cost of disciplinary breadth.
-**Result:** Next session: start a fresh `claude` — the handoff hook hands it `quality_reports/checkpoints/2026-04-27_v180-polisci.md` — and start at action 1.
+**Result:** Next session: start a fresh Antigravity session — the handoff hook hands it `quality_reports/checkpoints/2026-04-27_v180-polisci.md` — and start at action 1.
 
 ### Example 2 — Mid-plan model switch
-**User says:** "I want to switch to Sonnet for the cheap doc edits — checkpoint first"
+**User says:** "I want to switch to Gemini Helium (Medium) for the doc edits — checkpoint first"
 **Actions:**
 1. Capture state.
 2. Write checkpoint with `status: paused`.
 3. Skip memory proposal (small lift — just resuming on a different model).
-**Result:** State is on disk; the Sonnet session reads the checkpoint and continues without reloading the full plan.
+**Result:** State is on disk; the Helium session reads the checkpoint and continues without reloading the full plan.
 
 ## Troubleshooting
 

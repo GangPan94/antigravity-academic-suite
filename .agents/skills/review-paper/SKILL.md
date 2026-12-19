@@ -81,7 +81,7 @@ Variance mode runs N independent referees (default N=3, max N=5 for token-cost d
 - `quality_reports/peer_review_<paper>/decision_distribution.md` (aggregate table + concern-frequency analysis)
 - `quality_reports/peer_review_<paper>/editor_synthesis.md` (final editorial letter)
 
-**Cost discipline.** Variance mode multiplies referee-tier cost by N relative to default `--peer` (which runs 2 referees). Referees stay on their pinned Opus tier ([`model-routing.md`](../../rules/model-routing.md) do-not-demote anti-pattern) — control cost with N, not tier. Hard cap at N=5; for higher variance estimates, run `--variance 5` twice and combine offline.
+**Cost discipline.** Variance mode multiplies referee-tier cost by N relative to default `--peer` (which runs 2 referees). Referees stay on their pinned high-judgment tier (`model: pro`, `effort: high` per [`model-routing.md`](../../rules/model-routing.md)) — control cost with N, not tier. Hard cap at N=5; for higher variance estimates, run `--variance 5` twice and combine offline.
 
 **Mutual exclusivity.** Variance mode cannot combine with `--stress` (which forces SKEPTIC×2 and would defeat the sampling purpose) or `--r2`/`--r3` (which reuses prior-round dispositions for continuity). The skill halts with an error if mutually-exclusive flags are combined.
 

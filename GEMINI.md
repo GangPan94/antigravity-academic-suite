@@ -27,9 +27,7 @@ looks valuable, **list it as a suggestion at the end** and let the user decide.
 - **Verify after** -- when a task changes a `.tex`, `.qmd`, or `.R` file, compile or render it and confirm the output before reporting done
 - **Single source of truth** -- Beamer `.tex` is authoritative; Quarto `.qmd` derives from it
 - **Quality gates** -- nothing ships below 80/100
-- **[LEARN] tags** -- when corrected, save `[LEARN:category] wrong → right` to [MEMORY.md](MEMORY.md)
-
-Cross-session context lives in [MEMORY.md](MEMORY.md); past plans, specs, and session logs are in [quality_reports/](quality_reports/).
+- **Durable memory** -- save reusable `[LEARN:category] wrong → right` lessons to [MEMORY.md](MEMORY.md), work records to [quality_reports/](quality_reports/), and tracked defects/decisions to GitHub issues per [`issue-ledger.md`](.agents/rules/issue-ledger.md).
 
 **How we verify** — the references and rules that carry the verification discipline:
 
@@ -45,35 +43,16 @@ Cross-session context lives in [MEMORY.md](MEMORY.md); past plans, specs, and se
 
 **The laws** — [`research-agent-laws.md`](.agents/references/research-agent-laws.md): 21 laws for running agents on research infrastructure, each paid for by a real incident.
 
-**How we remember** — the record lives in the repo, not the transcript:
-
-- [`progress-reports.md`](.agents/rules/progress-reports.md) — GitHub issues as defect memory, `quality_reports/` as work memory, `MEMORY.md` as lesson memory.
-- [`issue-ledger.md`](.agents/rules/issue-ledger.md) — every shipped bug, deferred improvement and blocking owner decision gets a GitHub issue, closed by hand when the fix lands; the evidence standard and the closing comment.
-- [`repo-hygiene.md`](.agents/rules/repo-hygiene.md) — **scratch must not become main.** Enforced by `check-repo-hygiene.py` on every commit.
-
 Nothing clears work until it has a row in [`quality_reports/qualification/LEDGER.md`](quality_reports/qualification/LEDGER.md) — run [`/vaccinate`](.agents/skills/vaccinate/SKILL.md) to put one there.
 
 ---
 
-## Folder Structure
+## Non-Obvious Folders
 
-```
-[YOUR-PROJECT]/
-├── GEMINI.md                    # This file
-├── .agents/                     # Rules, skills, agents, hooks
-├── Bibliography_base.bib        # Centralized bibliography
-├── Figures/                     # Figures and images
-├── Preambles/header.tex         # LaTeX headers
-├── Slides/                      # Beamer .tex files
-├── Quarto/                      # RevealJS .qmd files + theme
-├── docs/                        # GitHub Pages (auto-generated)
-├── scripts/                     # Utility scripts + analysis code (numbered stages)
-├── output/                      # Generated tables, figures, logs (created by the code)
-├── quality_reports/             # Plans, session logs, merge reports, decision records
-├── explorations/                # Research sandbox (see rules)
-├── templates/                   # Session log, quality report templates
-└── master_supporting_docs/      # Papers and existing slides
-```
+- `Preambles/header.tex` & `Bibliography_base.bib` — shared LaTeX preamble and centralized bibliography.
+- `docs/` — auto-generated GitHub Pages output; `output/` — code-generated tables, figures, and logs.
+- `explorations/` — scratch research sandbox (never treated as main); `quality_reports/` — plans, session logs, merge reports, and qualification ledger.
+- `master_supporting_docs/` — reference papers and source decks.
 
 ---
 
@@ -106,31 +85,10 @@ python3 scripts/quality_score.py Quarto/file.qmd
 
 ---
 
-## Quality Thresholds (advisory)
+## Quality Thresholds & Skills
 
-| Score | Checkpoint | Meaning |
-|-------|------|---------|
-| 80 | Commit | Good enough to save |
-| 90 | PR | Ready for deployment |
-| 95 | Excellence | Aspirational |
-
-Enforced by `/commit` (halts + asks for override) **and** — once you run `./scripts/install-hooks.sh` — by a real git pre-commit hook (`.githooks/pre-commit`) that runs the surface-sync + quality (≥80) gates on every commit. Bypass sparingly with `SKIP_QUALITY_GATE=1` or `--no-verify`.
-
----
-
-## Skills Quick Reference
-
-The full table of all skills lives in [README.md](README.md#skills-agentsskills). Most-used, by workflow:
-
-- **Slides / teaching:** `/create-lecture` `/compile-latex` `/deploy` `/qa-quarto` `/slide-excellence` `/syllabus` `/teach-from-paper` `/scaffold-exercises` `/econ-slides`
-- **Papers / review:** `/review-paper` (`--peer`) `/econ-referee` `/seven-pass-review` `/respond-to-referees` `/verify-claims` `/proofread` `/humanize` `/voice-profile` `/submission-disclosures` `/paper-pdf`
-- **Data / reproducibility:** `/data-analysis` `/simulation-study` `/audit-reproducibility` `/diagnose` `/replication-package` `/capture-environment` `/power-analysis` `/disclosure-check` `/wrds` `/sec-edgar`
-- **Research / writing:** `/interview-me` `/kinney-three-paragraphs` `/lit-review` `/research-ideation` `/preregister` `/grant-proposal` `/data-management-plan` `/econ-write` `/econ-humanizer`
-- **Verification / rigor:** `/vaccinate` `/challenge` `/oracle-review` `/adjudicate-review` `/differential-audit` `/blast-radius` `/verify-artifact` `/credible-claims` `/deep-audit`
-- **Theoretical / math:** `/math-proof` `/gemini-math` `/co-math-init` `/co-math-status` `/proof-readability`
-- **Meta / workflow:** `/onboard` `/discover-features` `/manage-skills` `/sync-upstream` `/commit` `/learn` `/new-skill` `/checkpoint` `/context-status` `/deep-audit` `/coauthor-brief` `/triage-inbox` `/issues`
-
-Stata (`/stata-replication`), R packages (`/r-package-check`), TikZ (`/extract-tikz`, `/new-diagram`), and more — see the README for the complete index.
+- **Scores (advisory):** `80` commit, `90` PR, `95` excellence (see `.agents/rules/quality-gates.md`). Enforced by `/commit` and — once `./scripts/install-hooks.sh` is run — by `.githooks/pre-commit`, which runs `./scripts/backtest.sh` plus the ≥80 quality gate on every commit (bypass sparingly with `SKIP_QUALITY_GATE=1` or `--no-verify`).
+- **Skills index:** The complete catalog of workspace skills lives in [README.md](README.md#skills-agentsskills); invoke any skill by `/<name>` or inspect active skills with `/skills`.
 
 ---
 

@@ -75,7 +75,7 @@ For each script in numbered order:
 3. If a script fails, first append its specification to the ledger (step 4) with Status `failed` and the error in Why, then halt — do NOT auto-fix unless the failure is trivial (typo flagged by Stata at parse time). For substantive failures (insufficient observations, singular matrices, missing covariates), surface to the user.
 4. Append every specification each estimation `.do` file ran — kept, dropped, or failed — to `quality_reports/spec-ledger.md`, with the same columns, commit stamp and append-only block as [`/data-analysis`](../data-analysis/SKILL.md) Phase 3 ("Specification ledger"). A failed run is a row too, with Status `failed` and the error in Why.
 
-For long-running scripts (> 2 minutes), use the **Monitor tool** to stream stdout — same pattern documented in `/data-analysis` and `/audit-reproducibility`.
+For long-running scripts (> 2 minutes), launch via `run_command` as a background task with `NotificationTimeoutSeconds` — same pattern documented in `/data-analysis` and `/audit-reproducibility`.
 
 ### Phase 3: Verify
 
@@ -115,6 +115,6 @@ Discrepancies are surfaced for the user to investigate — typical culprits: clu
 - [stata-mcp on GitHub](https://github.com/SepineTam/stata-mcp) — the MCP server this skill depends on.
 - [AEA Data Editor checklist](https://aeadataeditor.github.io/) — replication-package standards.
 
-## Long-running fits / batch reruns: use the Monitor tool (Apr 2026)
+## Long-running fits / batch reruns: background tasks without polling
 
-Long Stata fits (multi-hour bootstrap with `cluster bootstrap`, large `reghdfe` with millions of observations, simulation studies) should be background-launched and tailed with the Monitor tool — same pattern as `/data-analysis` and `/audit-reproducibility` for R / Python. The .do file logs to SMCL (`output/NN_log.smcl`). Monitor does not attach to a background job or its stderr: only the stdout of the command you give it becomes events. So run Monitor on a command that tails the log and filters for progress lines and Stata errors, e.g. `tail -f output/NN_log.smcl | grep --line-buffered -E '\{err\}|r\([0-9]+\);|<your progress marker>'`, so Claude can react to errors mid-stream (a multi-hour run needs `persistent: true`, then TaskStop once the job ends).
+Long Stata fits (multi-hour `cluster bootstrap`, large `reghdfe`, simulation studies) should be launched via `run_command` with a short `WaitMsBeforeAsync` and a `NotificationTimeoutSeconds` ceiling, logging to SMCL (`output/NN_log.smcl`). Do not poll with `sleep`; wait for the task completion or timeout notification, inspect progress or errors in `output/NN_log.smcl` (filtering for `\{err\}|r\([0-9]+\);`), and manage running jobs with `manage_task`.

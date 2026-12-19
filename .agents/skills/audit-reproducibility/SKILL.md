@@ -325,6 +325,6 @@ See [`.agents/rules/replication-protocol.md`](../../rules/replication-protocol.m
 - **Catch wrong specifications.** A regression that compiles cleanly and produces a reproducible `-1.632` is reproducible. Whether `-1.632` is the RIGHT estimand is a `review-paper` / domain-reviewer question.
 - **Check external package versions.** The `sessionInfo.txt` capture lets a reviewer see the env; pinning versions is on the user (via `renv.lock` or a `DESCRIPTION` file).
 
-## Long batch reruns: use the Monitor tool (Apr 2026)
+## Long batch reruns: background tasks without polling
 
-When `/audit-reproducibility` is asked to verify *all* numeric claims in a paper, the safest approach is to re-run the full pipeline (`00_run_all.R` or equivalent) and compare the regenerated outputs to the manuscript values. For pipelines that take more than a couple of minutes, background-launch the rerun and use Anthropic's **Monitor tool** (Apr 2026 Week 15) to stream stdout. The audit can react to errors mid-stream rather than waiting for the entire pipeline to finish before noticing a failed step.
+When `/audit-reproducibility` is asked to verify *all* numeric claims in a paper, re-run the full pipeline (`00_run_all.R` or equivalent) and compare regenerated outputs to manuscript values. For pipelines that take more than a couple of minutes, launch via `run_command` with a short `WaitMsBeforeAsync` and a `NotificationTimeoutSeconds` ceiling, redirect output to a log, and use `manage_task` to inspect or stop if needed rather than polling in a loop.

@@ -6,7 +6,18 @@ If you have forked this template, see **Upgrading Your Fork** below for pulling 
 
 ---
 
-## [Unreleased]
+## [1.2.0] — 2026-12-18
+
+### Added
+
+- **Prompt & agent-config audit skill (`/prompt-audit`)** — Added `.agents/skills/prompt-audit/SKILL.md` and `references/patterns-and-rubric.md` combining Steering / discovery-filter principles with a structured 7-step prompt, rule, skill, and subagent audit calibrated for Antigravity and Gemini models.
+
+### Changed
+
+- **Hydrogen → Helium migration & unnumbered display names (2026-12-18)** — Replaced **Gemini 4 Hydrogen (Medium)** (`gemini-4-hydrogen-medium`) with **Gemini Helium (Medium)** (`gemini-helium`, released 2026-12-18; retaining the `>= medium` effort floor with `low`/`minimal` disallowed) and updated display names across the lineup (`Gemini Neon`, `Gemini Carbon`, `Gemini Helium`) to match the Antigravity picker across `model-versions.md`, `check-model-versions.sh`, `model-routing.md`, `agent-fleet.md`, `api_client.py`, `README.md`, `TROUBLESHOOTING.md`, `AGENTS.md`, and skill docs (`checkpoint`, `deep-audit`, `promote-memory`, `prompt-audit`, `stata`). Moved `Gemini 4 Hydrogen` to Prior generations in `model-versions.md` and updated `check-model-versions.sh` to match unnumbered element model names/IDs while flagging stale Hydrogen references as drift.
+- **Prompt-audit cleanup & `GEMINI.md` slimming** — Replaced Claude-era model/tool fossils across 10 skills, `promote-memory-council`, and `plan-first-workflow` with Antigravity / Gemini 4 equivalents, and trimmed `GEMINI.md` by ~29% (`Non-Obvious Folders`, condensed `Quality Thresholds & Skills`, accurate `.githooks/pre-commit` summary).
+
+**Inventory at release: 141 skills, 24 agents, 38 rules, 18 hooks, 11 gates** (144 cases, seconds to run).
 
 ---
 

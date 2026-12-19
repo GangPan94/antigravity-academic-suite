@@ -48,7 +48,7 @@ Each critic runs in an isolated, fresh context (its own `Agent` call — never a
 
 ### 4. Evidence critic
 
-> "Does the entry cite the incident, file path, or specific case that motivated it? If the entry is `[LEARN:foo] always do X` with no anchor to *why*, vote NO. Future Claude can't judge edge cases without the rationale."
+> "Does the entry cite the incident, file path, or specific case that motivated it? If the entry is `[LEARN:foo] always do X` with no anchor to *why*, vote NO. Future sessions can't judge edge cases without the rationale."
 
 ### 5. Format critic
 
@@ -79,7 +79,7 @@ Five `Agent` invocations in parallel, one per critic, each in a fresh context:
 - **Evidence critic** — context: the candidate entry only. Vote based on whether the entry self-describes its motivation.
 - **Format critic** — context: the candidate entry + [`.agents/rules/meta-governance.md`](../../rules/meta-governance.md) for the schema reference.
 
-Use the **Haiku tier** for all five critics (per [`.agents/rules/model-routing.md`](../../rules/model-routing.md): mechanical-ish review work). The user can override via the agent's `model:` field if they want Sonnet for the harder calls.
+Use the **Gemini Helium (Medium)** tier (`model: flash`, `effort: medium`) for all five critics (per [`.agents/rules/model-routing.md`](../../rules/model-routing.md): mechanical review work; never below `medium`). Override via the agent's `model:` field (`pro`) if you want **Gemini Neon (High)** for harder calls.
 
 ### Step 3: Aggregate votes
 
@@ -135,12 +135,12 @@ Do **not** auto-promote — even on 5-of-5 YES votes. The user's approval is the
 
 - [`.agents/rules/meta-governance.md`](../../rules/meta-governance.md) — the two-tier memory contract this skill operationalizes.
 - [`.agents/agents/promote-memory-council.md`](../../agents/promote-memory-council.md) — the five-critic implementation (one agent file with five role specs, dispatched in parallel via the `invoke_subagent` tool).
-- [`.agents/rules/model-routing.md`](../../rules/model-routing.md) — why critics default to Haiku tier.
+- [`.agents/rules/model-routing.md`](../../rules/model-routing.md) — why critics default to Gemini Helium (Medium).
 - `/learn` (existing skill) — captures new `[LEARN]` entries; pairs with `/promote-memory` (which decides what graduates).
 
 ## Source of candidates (v2.5)
 
-Candidates come from **native auto memory** — `~/.gemini/config/projects/<project>/memory/`. Claude
+Candidates come from **native auto memory** — `~/.gemini/config/projects/<project>/memory/`. Antigravity
 writes these itself as it works, typed `user` / `feedback` / `project` / `reference`, and the
 `MEMORY.md` there is an index, not the content.
 
