@@ -6,7 +6,7 @@ If you have forked this template, see **Upgrading Your Fork** below for pulling 
 
 ---
 
-## [Unreleased]
+## [1.2.0] — 2026-12-18
 
 ### Added
 
