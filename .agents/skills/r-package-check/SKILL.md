@@ -65,7 +65,7 @@ Report failures and (if `covr` is available, Phase 4) coverage of exported funct
 
 ### Phase 3: Check (`--as-cran`)
 
-Run the full check. **This is slow** (minutes) — background-launch and stream with the **Monitor tool** rather than blocking:
+Run the full check. **This is slow** (minutes) — launch via `run_command` as a background task (with `NotificationTimeoutSeconds`) rather than blocking or polling:
 
 ```bash
 Rscript -e 'devtools::check("[pkg]", args = "--as-cran")'
@@ -126,6 +126,6 @@ Save a report to `quality_reports/[package]_package_check.md` and present a verd
 - **The gate is 0/0/explained.** 0 errors, 0 warnings, every remaining note justified — nothing less is "CRAN-ready."
 - **This skill does not submit.** Cross-platform checks (win-devel, R-hub) and the actual `devtools::release()` are the maintainer's call.
 
-## Long-running checks: use the Monitor tool
+## Long-running checks: background tasks without polling
 
-`R CMD check --as-cran` and `covr` can run for several minutes. Don't block on them, and don't poll with `sleep`: start the **Monitor tool** with a command that runs the check itself, tees the full output to a log, and prints only the lines you would act on, e.g. `Rscript -e 'devtools::check("[pkg]", args = "--as-cran")' 2>&1 | tee quality_reports/r-package-check.log | grep --line-buffered -E 'ERROR|WARNING|NOTE|Status:|[Ee]rror'`. The watch ends when the check exits; set `timeout_ms` above the default 5 minutes (max 3600000). The filter must match failure as well as success, because silence looks the same as "still running". If you only need one notice when the check finishes, run it with Bash `run_in_background: true` instead and read the log when the job reports its exit. Monitor has no job-id parameter, so it cannot attach to a job already running in the background; see [`data-analysis/SKILL.md`](../data-analysis/SKILL.md) for the log-and-tail variant.
+`R CMD check --as-cran` and `covr` can run for several minutes. Don't poll with `sleep`: launch via `run_command` with a short `WaitMsBeforeAsync` and a `NotificationTimeoutSeconds` ceiling, teeing output to `quality_reports/r-package-check.log`. Antigravity notifies you when the check finishes or times out; inspect or stop running jobs with `manage_task` and read the log for `ERROR`, `WARNING`, and `NOTE` lines.

@@ -11,7 +11,7 @@ Adapted from the *write-a-skill* pattern in [mattpocock/skills](https://github.c
 
 ## When to use
 
-- You keep re-explaining the same 3+ step workflow to Claude and want it captured as a reusable slash command.
+- You keep re-explaining the same 3+ step workflow to Antigravity and want it captured as a reusable slash command.
 - You need a domain-specific check or output format (citation style, replication gate, a new review lens).
 - You want a new skill that is consistent with the 40+ siblings in `.agents/skills/` — same sections, same cross-reference style, same gate-passing frontmatter.
 
@@ -54,23 +54,22 @@ Write `.agents/skills/<name>/SKILL.md` from the template, with these gold-standa
 `check-skill-integrity.py` enforces two parities this phase must satisfy (`scripts/check-skill-integrity.py` is the checker; `./scripts/backtest.sh` runs every gate):
 
 - **Flag parity (both directions).** Every flag in `argument-hint` MUST appear in the body as a bare-backticked token, and every flag documented in the body MUST appear in `argument-hint`. So `--from-learn` and `--dry-run` are listed in the hint *and* described under `## Flags`. A stale hint flag fails the gate as surely as a missing one.
-- **allowed-tools parity.** The body may only invoke tools listed in `allowed-tools`. If a phase fans out to a subagent, `Agent` must be in the list; if it never does, do not list it. This skill lists exactly `Read, Write, Glob, Grep, Bash` — the tools its phases use; it does no subagent fan-out.
+- **allowed-tools parity.** If a skill declares `allowed-tools`, every entry must be a valid Antigravity tool name recognized by `scripts/check-skill-integrity.py` (e.g. `view_file`, `write_to_file`, `run_command`, `invoke_subagent`); omit `allowed-tools` when a portable `name` + `description` frontmatter is preferred.
 - **Anchor resolution.** Internal `[text](path#anchor)` links must resolve — only link to headings that exist.
 
 Run `python3 scripts/check-skill-integrity.py --verbose` and fix any P0/P1 before declaring done.
 
 ### Phase 4 — Remind: register the surface (table-row and count gates)
 
-The skill is NOT discoverable to a reader until it is listed, and the inventory counts must match what is on disk. `check-surface-sync.sh` runs two surface checks. The **table-row gate** requires the `<!-- surface-sync-table: skills -->` table in `README.md` to have exactly one data row per skill on disk. The **count assertions** require every inventory phrasing that states a skill count (e.g. "N agents, M skills, …") in `README.md`, `GEMINI.md`, `guide/workflow-guide.qmd`, both rendered guide copies (`guide/workflow-guide.html`, `docs/workflow-guide.html`), `docs/index.html`, `templates/skill-template.md` and `.agents/skills/commit/SKILL.md` to equal the number of skill directories. A new skill fails the gate if it has no row or if the counts are not bumped.
+The skill is NOT discoverable to a reader until it is listed, and the inventory counts must match what is on disk. `check-surface-sync.sh` enforces the `<!-- surface-sync-table: skills -->` table in `README.md` and count assertions across `README.md`, `GEMINI.md`, `templates/skill-template.md`, and any rendered guide files if present; `check-derived-counts.py` also checks the current-release inventory line in `CHANGELOG.md`.
 
 REMIND the user to:
 
 1. Add a row to the **README.md** skills table: `` | `/<name>` | <what it does> | `` (the gated table).
-2. Add a row to the guide's `## All Skills` appendix table in `guide/workflow-guide.qmd`. That table has no surface-sync marker, so no gate catches a missing row.
-3. Bump every skill count. Run `python3 scripts/check-surface-sync.py`: each `asserts N skills (actual: M)` line names a file:line to update. For the guide, edit `guide/workflow-guide.qmd`, then `quarto render guide/workflow-guide.qmd`, `cp guide/workflow-guide.html docs/workflow-guide.html` and `./scripts/stamp-render.sh`, so both HTML copies carry the new count and the staleness gate stays green.
-4. Optionally add the skill to GEMINI.md's "Skills Quick Reference" bullet list — only if it belongs among the most-used skills; no gate checks that list.
-5. Run `./scripts/check-surface-sync.sh` and `python3 scripts/check-skill-integrity.py` — both must exit 0.
-6. Check what the skill costs and whether it fires: `/skill-doctor` shows its context cost and usage; `./scripts/run-skill-eval.sh` runs its eval cases once they exist.
+2. Bump every skill count reported by `python3 scripts/check-surface-sync.py` (typically `README.md`, `templates/skill-template.md`, and the open release inventory line in `CHANGELOG.md`).
+3. Optionally add the skill to `GEMINI.md`'s "Skills Quick Reference" bullet list — only if it belongs among the most-used skills.
+4. Run `./scripts/check-surface-sync.sh` and `python3 scripts/check-derived-counts.py` — both must exit 0.
+5. Check what the skill costs and confirm it loads: run `/context` to inspect context usage, `/skills` to confirm discovery, and `./scripts/run-skill-eval.sh` once eval cases exist.
 
 Print the ready-to-paste README row so the user can drop it in.
 

@@ -4,7 +4,7 @@
 
 ## The Protocol
 
-1. **Enter Plan Mode** — use `EnterPlanMode`
+1. **Enter Plan Mode** — start in plan mode (e.g. `/plan`) before making edits
 2. **Check MEMORY.md** — read any `[LEARN]` entries relevant to this task
 3. **Requirements Specification (for complex/ambiguous tasks)** — see below
 4. **Draft the plan** — what changes, which files, in what order
@@ -60,9 +60,9 @@ Format: Status (DRAFT/APPROVED/COMPLETED), approach, files to modify, verificati
 - Within a task, let compaction carry you — steer it with `/compact <what to keep>`
 - Between unrelated tasks, `/clear`
 - Save important context to disk before it's lost
-- To stop or hand off: `/checkpoint`, quit, then start a fresh `claude` — the session-handoff
-  hook hands the newest checkpoint, once, to the next fresh start (not to `--continue` /
-  `--resume`); after that, ask Claude to read the checkpoint file
+- To stop or hand off: `/checkpoint`, then start a fresh Antigravity session — the session-handoff
+  hook hands the newest checkpoint, once, to the next fresh start (not when resuming an existing
+  conversation); after that, ask Antigravity to read the checkpoint file
 
 ### Context Survival Strategy
 

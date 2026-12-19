@@ -4,7 +4,7 @@
 [![Changelog](https://img.shields.io/badge/See-CHANGELOG-blue.svg)](CHANGELOG.md)
 [![Contributing](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](.github/CONTRIBUTING.md)
 
-> **Production-Grade Academic Agent Harness.** An integrated multi-agent environment for empirical and theoretical academic research — featuring **140 modular skills**, **24 specialized agents**, **38 rule engines**, **18 lifecycle hooks**, and native **WRDS MCP server** integration.
+> **Production-Grade Academic Agent Harness.** An integrated multi-agent environment for empirical and theoretical academic research — featuring **141 modular skills**, **24 specialized agents**, **38 rule engines**, **18 lifecycle hooks**, and native **WRDS MCP server** integration.
 
 A ready-to-fork foundation for AI-assisted academic research. You describe what you want — from empirical econometric estimation, SEC EDGAR filing extraction, and WRDS database queries to Lean 4 theorem proving, Cochrane-style paper writing, and 7-pass adversarial peer review — and Antigravity plans the approach, orchestrates specialized agents, verifies quality gates, and presents journal-ready deliverables.
 
@@ -198,7 +198,7 @@ This workflow is designed as a **single hub for an entire research program** —
 ## What's Included
 
 <details>
-<summary><strong>24 agents, 140 skills, 38 rules, 18 hooks</strong> (click to expand)</summary>
+<summary><strong>24 agents, 141 skills, 38 rules, 18 hooks</strong> (click to expand)</summary>
 
 ### Agents (`.agents/agents/`)
 
@@ -317,6 +317,7 @@ This workflow is designed as a **single hub for an entire research program** —
 | `/polars` | Fast in-memory DataFrame library for datasets that fit in RAM. Use when pandas is too slow but data still... |
 | `/power-analysis` | Compute statistical power, required sample size, and minimum detectable effect (MDE) for a study design,... |
 | `/preregister` | Draft a structured preregistration document (OSF, AsPredicted, or AEA RCT Registry style) from a research... |
+| `/prompt-audit` | Audit Antigravity instruction files, rules, skills, subagent definitions, and LLM prompts for dated... |
 | `/promote-memory` | Review candidate learnings in Antigravity's native auto memory... |
 | `/proof-readability` | Improve the readability and exposition of mathematical proofs that are |
 | `/proofread` | Read-only proofreading pass over lecture `.tex` or `.qmd` files. Checks grammar, typos, overflow,... |

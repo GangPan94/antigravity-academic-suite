@@ -179,12 +179,12 @@ dir.create("output/analysis", recursive = TRUE, showWarnings = FALSE)
 - **Use relative paths.** All paths relative to repository root.
 - **No hardcoded values.** Use variables for sample restrictions, date ranges, etc.
 
-## Long-running fits: use the Monitor tool (Apr 2026)
+## Long-running fits: background tasks without polling
 
-For regressions, simulations, or bootstrap loops that take more than a couple of minutes, launch via Bash with `run_in_background: true` and then use Anthropic's **Monitor tool** to stream R stdout into the conversation in real time. Pattern:
+For regressions, simulations, or bootstrap loops that take more than a couple of minutes, launch via `run_command` with a short `WaitMsBeforeAsync` (e.g. `500`) and a `NotificationTimeoutSeconds` ceiling rather than polling in a `sleep` loop:
 
-1. Background-launch with Bash `run_in_background: true`, sending all output to a log: `mkdir -p output && Rscript scripts/R/03_analyze.R > output/03_analyze.log 2>&1`. The background job notifies you by itself when the process exits.
-2. Start Monitor with a command that follows that log and filters for milestones and failures, e.g. `tail -f output/03_analyze.log | grep --line-buffered -E "Coefficients table written|Error|Execution halted"`. Monitor has no job-id parameter: the stdout of its own `command` is the event stream. `tail -f` never exits, so set `timeout_ms` above the expected runtime (or `persistent: true`) and stop the monitor with TaskStop once the job finishes.
-3. Continue or course-correct based on what the stream reveals.
+1. Redirect stdout and stderr to a log: `mkdir -p output && Rscript scripts/R/03_analyze.R > output/03_analyze.log 2>&1`.
+2. Let the background task run asynchronously; Antigravity notifies you automatically when it finishes or when `NotificationTimeoutSeconds` fires.
+3. Inspect progress or stop a stuck run via `manage_task` (`status` / `kill`) and read `output/03_analyze.log` once notified.
 
-This avoids the polling-loop anti-pattern (`sleep 30; check; sleep 30; check`) and avoids burning cache on idle waits. Especially useful when paired with the [Cost-Conscious Parallelism](https://gangpan94.github.io/antigravity-guide/chapters/05-building-blocks.html#sec-cost) section of the guide.
+This avoids the polling-loop anti-pattern (`sleep 30; check`) and avoids burning context on idle waits.
