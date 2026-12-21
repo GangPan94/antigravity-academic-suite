@@ -6,7 +6,7 @@ Fires on PreInvocation or SessionStart (compact/resume) to restore context.
 Reads saved state, active plan, and recent session logs, and injects context.
 
 Output contract (Antigravity PreInvocation / SessionStart):
-  exit 0 + JSON {"injectSteps": [{"ephemeralMessage": "..."}]} on stdout.
+  exit 0 + JSON {"injectSteps": [{"systemMessage": {"systemMessage": "..."}}]} on stdout.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from pathlib import Path
 
 
 def get_session_dir(project_dir: str = "") -> Path:
-    pd = project_dir or os.environ.get("ANTIGRAVITY_PROJECT_DIR", "") or os.environ.get("CLAUDE_PROJECT_DIR", "")
+    pd = project_dir or os.environ.get("ANTIGRAVITY_PROJECT_DIR", "")
     if not pd:
         d = Path.home() / ".gemini" / "antigravity" / "sessions" / "default"
     else:
@@ -155,7 +155,6 @@ def main() -> int:
     project_dir = (
         (workspace_paths[0] if workspace_paths else "")
         or os.environ.get("ANTIGRAVITY_PROJECT_DIR", "")
-        or os.environ.get("CLAUDE_PROJECT_DIR", "")
         or hook_input.get("cwd", "")
         or os.getcwd()
     )
@@ -163,23 +162,25 @@ def main() -> int:
         return 0
 
     session_dir = get_session_dir(project_dir)
-    invocation_num = hook_input.get("invocationNum", 1)
-
     pre_compact_state = read_pre_compact_state(session_dir)
+    if pre_compact_state is None and session_source not in ("compact", "resume"):
+        return 0
+
     plan_info = find_active_plan(project_dir)
     session_log = find_recent_session_log(project_dir)
 
-    if session_source in ("compact", "resume") or invocation_num == 1 or pre_compact_state:
-        if pre_compact_state or plan_info or session_log:
-            message = format_restoration_message(pre_compact_state, plan_info, session_log)
-            if message:
-                print(json.dumps({
-                    "injectSteps": [
-                        {
-                            "ephemeralMessage": message
+    if pre_compact_state or plan_info or session_log:
+        message = format_restoration_message(pre_compact_state, plan_info, session_log)
+        if message:
+            print(json.dumps({
+                "injectSteps": [
+                    {
+                        "systemMessage": {
+                            "systemMessage": message
                         }
-                    ]
-                }))
+                    }
+                ]
+            }))
 
     return 0
 

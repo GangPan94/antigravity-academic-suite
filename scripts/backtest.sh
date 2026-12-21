@@ -16,7 +16,7 @@
 #   8. derived-counts     enumerable claims (journals, patterns, phases, snippets)
 #                         verified against their own source of truth
 #   9. ledger-coverage    the qualification ledger and the checks that actually run
-#                         agree in BOTH directions, and every hook in settings.json
+#                         agree in BOTH directions, and every hook in hooks.json
 #                         is wired to a file that exists (a mistyped path there
 #                         disables a hook in silence)
 #  10. hook-battery       the active guard hooks are driven with synthetic events

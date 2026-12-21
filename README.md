@@ -4,7 +4,7 @@
 [![Changelog](https://img.shields.io/badge/See-CHANGELOG-blue.svg)](CHANGELOG.md)
 [![Contributing](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](.github/CONTRIBUTING.md)
 
-> **Production-Grade Academic Agent Harness.** An integrated multi-agent environment for empirical and theoretical academic research — featuring **141 modular skills**, **24 specialized agents**, **38 rule engines**, **18 lifecycle hooks**, and native **WRDS MCP server** integration.
+> **Production-Grade Academic Agent Harness.** An integrated multi-agent environment for empirical and theoretical academic research — featuring **141 modular skills**, **24 specialized agents**, **38 rule engines**, **19 lifecycle hooks**, and native **WRDS MCP server** integration.
 
 A ready-to-fork foundation for AI-assisted academic research. You describe what you want — from empirical econometric estimation, SEC EDGAR filing extraction, and WRDS database queries to Lean 4 theorem proving, Cochrane-style paper writing, and 7-pass adversarial peer review — and Antigravity plans the approach, orchestrates specialized agents, verifies quality gates, and presents journal-ready deliverables.
 
@@ -26,7 +26,7 @@ git clone https://github.com/YOUR_USERNAME/antigravity-academic-suite.git my-pro
 cd my-project
 ```
 
-Replace `YOUR_USERNAME` with your GitHub username.
+Replace `YOUR_USERNAME` with your GitHub username. *(Recommended on GitHub: enable branch protection on `main` requiring pull requests and the `backtest` CI check so server-side rules back up the local `git-guardrails` and `pr-merge-guard` hooks.)*
 
 ### 2. Start Antigravity and Run `/onboard` (or Paste the Starter Prompt)
 
@@ -36,7 +36,7 @@ antigravity
 
 **Using VS Code?** Open the Antigravity panel instead — everything works the same.
 
-> **Avoid prompt fatigue.** Out of the box, Antigravity asks permission for every tool invocation. After the first few approvals, toggle **Auto-accept edits** mode or run `antigravity --permission-mode acceptEdits`. For fully-autonomous runs on a trusted repo, **Bypass** mode skips prompts entirely. The template's `.agents/settings.json` pre-approves common tool patterns, so even at default permissions most work is unattended.
+> **Avoid prompt fatigue.** Out of the box, Antigravity's default **Auto** permission preset (paired with its terminal sandbox) handles routine workspace reads, edits, and sandboxed commands without constant prompting, while this repository's committed `.agents/hooks.json` guards (`git-guardrails`, `secret-file-guard`, `dirty-tree-guard`, `root-of-trust-guard`, `issue-guard`, `pr-merge-guard`) block destructive git, direct `main` commits/pushes, and plaintext secret reads automatically.
 
 Then run the interactive onboarding wizard:
 
@@ -198,7 +198,7 @@ This workflow is designed as a **single hub for an entire research program** —
 ## What's Included
 
 <details>
-<summary><strong>24 agents, 141 skills, 38 rules, 18 hooks</strong> (click to expand)</summary>
+<summary><strong>24 agents, 141 skills, 38 rules, 19 hooks</strong> (click to expand)</summary>
 
 ### Agents (`.agents/agents/`)
 

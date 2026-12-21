@@ -159,6 +159,8 @@ Wait for a "yes" / approval before executing Phase 4.
    - **R Package** → *"Run `/r-package-check` to baseline your package structure against CRAN gates."*
    - **Multi-Project Hub** → List the top 3 relevant entry-point skills for their chosen stack.
 
+   **GitHub branch protection (recommended):** On your GitHub repository, protect `main` (require pull requests before merging + require the `backtest` CI status check) so GitHub enforces the same `main`-branch boundary on the server that `git-guardrails.py` and `pr-merge-guard.py` enforce locally.
+
    **Optional catalog debloat:** If you want to trim skills outside your stack so Antigravity loads a smaller active catalog, run `/manage-skills --status` to review unmatched skills, then `/manage-skills --archive --unmatched --dry-run` (reversible) or `/manage-skills --delete` (permanent) — both keep `GEMINI.md`, `README.md`, links, and pre-commit gates in sync.
 
 ---

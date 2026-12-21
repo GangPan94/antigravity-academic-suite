@@ -78,8 +78,8 @@ the conversation.
 topic, section or files at hand, oldest first. End with a suggestion of which issue to take next
 and why (blocking others, oldest, smallest). Read-only.
 
-To have every new session start with the open list, set `ANTIGRAVITY_ISSUES_AT_START=1` (under `env`
-in `.agents/settings.local.json` for your machine only). The `open-issues` hook then lists open
+To have every new session start with the open list, set `ANTIGRAVITY_ISSUES_AT_START=1` in your
+shell profile (for your machine only). The `open-issues` hook then lists open
 issues' numbers and titles — by the owner and collaborators only — at startup. It is off by
 default because it calls GitHub on every startup.
 

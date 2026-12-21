@@ -2,11 +2,25 @@
   "git-guardrails": {
     "PreToolUse": [
       {
-        "matcher": "run_command|write_to_file|replace_file_content|multi_replace_file_content",
+        "matcher": "run_command|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content",
         "hooks": [
           {
             "type": "command",
             "command": "python3 hooks/git-guardrails.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "secret-file-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "read_file|write_file|edit_file|view_file|write_to_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 hooks/secret-file-guard.py",
             "timeout": 5
           }
         ]
@@ -72,7 +86,7 @@
   "paper-tex-guard": {
     "PreToolUse": [
       {
-        "matcher": "write_to_file|replace_file_content|multi_replace_file_content",
+        "matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content",
         "hooks": [
           {
             "type": "command",
@@ -86,7 +100,7 @@
   "workstream-guard": {
     "PreToolUse": [
       {
-        "matcher": "write_to_file|replace_file_content|multi_replace_file_content",
+        "matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content",
         "hooks": [
           {
             "type": "command",
@@ -114,6 +128,13 @@
         "command": "python3 hooks/upstream-update-check.py",
         "timeout": 5
       }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 hooks/session-handoff.py",
+        "timeout": 5
+      }
     ]
   },
   "context-monitor": {
@@ -137,7 +158,7 @@
   "claim-reconcile": {
     "PostToolUse": [
       {
-        "matcher": "write_to_file|replace_file_content|multi_replace_file_content",
+        "matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content",
         "hooks": [
           {
             "type": "command",
@@ -145,6 +166,13 @@
             "timeout": 5
           }
         ]
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 hooks/claim-reconcile.py",
+        "timeout": 5
       }
     ]
   },

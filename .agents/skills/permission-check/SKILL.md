@@ -1,152 +1,106 @@
 ---
 name: permission-check
-description: Diagnose why Antigravity is (or isn't) prompting for permission. By default reads only repo-local layers (CLI project, CLI project-local, VSCode workspace). Host-global layers (CLI user `~/.gemini/config/`, VSCode user settings) are read ONLY when the user explicitly confirms — those files may contain unrelated paths or secrets. Use when user says "why is it asking me to approve?", "permission check", "why am I getting prompts?", "bypass isn't working", "check my permissions". Read-only diagnostic.
+description: Diagnose why Antigravity is (or isn't) prompting for permission. By default reads only repo-local layers (workspace `.agents/hooks.json` guards and `.vscode/settings.json`). Host-global layers (`~/.gemini/config/` and `~/.gemini/antigravity-cli/settings.json`) are read ONLY when the user explicitly confirms — those files may contain unrelated paths or secrets. Use when user says "why is it asking me to approve?", "permission check", "why am I getting prompts?", "auto mode isn't working", "check my permissions". Read-only diagnostic.
 ---
 
 # Permission Check
 
 ## Purpose
 
-Surface the full permission-mode picture across every layer Antigravity honors, so the user can see at a glance why prompts are (or aren't) firing. Antigravity resolves permission mode from a 6-tier stack; a single misconfigured layer produces silent overrides that are hard to debug by eye.
+Surface the full permission picture across every layer Google Antigravity honors, so the user can see at a glance why prompts or blocks are (or aren't) firing.
 
-## The 6 layers (precedence: bottom wins)
+## How Antigravity Evaluates Permissions
 
-1. **VSCode user settings** — `~/Library/Application Support/Code/User/settings.json` (macOS), `%APPDATA%/Code/User/settings.json` (Windows), `~/.config/Code/User/settings.json` (Linux). Key: `claudeCode.initialPermissionMode`.
-2. **VSCode workspace settings** — `<repo>/.vscode/settings.json`. Same key. Wins over user.
-3. **CLI user settings** — `~/.gemini/antigravity-cli/settings.json`. Key: `permissions.defaultMode`.
-4. **CLI project settings** — `<repo>/.agents/settings.json`. Same key. Wins over user.
-5. **CLI project-local settings** — `<repo>/.agents/settings.local.json`. Same key. Wins over project.
-6. **In-session mode** — set at session start from layers 1-5, then mutable via `Shift+Tab` (CLI) or the mode indicator (VS Code / Desktop); `/permissions` manages allow/deny rules, not the mode. Authoritative until session ends.
+Antigravity combines **permission presets**, **declarative `permissionGrants`**, **terminal sandboxing**, and **workspace `PreToolUse` hooks**:
 
-**Two rules that override the stack** (Anthropic's permission-modes docs, re-verified 2026-09-26):
+1. **Workspace `PreToolUse` hooks** — `<repo>/.agents/hooks.json` (committed). Runs `git-guardrails.py`, `secret-file-guard.py`, `dirty-tree-guard.py`, `root-of-trust-guard.py`, `issue-guard.py`, `pr-merge-guard.py`, etc. Any `{"decision": "deny"}` blocks immediately; `"ask"` / `"force_ask"` triggers confirmation.
+2. **Project-level Permission Grants & Policies** — `~/.gemini/config/projects/<project-id>.json` (configured in **App Settings > Projects > [Project]** or CLI `/permissions`). Overrides global policies for the active project (`permissionGrants`, file/internet access policy, sandbox mode, auto-execution policy).
+3. **Global Permission Grants & Policies** — `~/.gemini/config/config.json` (`userSettings.globalPermissionGrants.{allow, ask, deny}`, tool execution policy, terminal sandbox, non-workspace file access, internet access).
+4. **CLI User Settings** — `~/.gemini/antigravity-cli/settings.json` (`enableTerminalSandbox`, `toolPermission`, and CLI rules managed via `/config` or `/permissions` in `agy`).
+5. **IDE / Workspace Preferences** — `<repo>/.vscode/settings.json` (when running via VS Code / IDE extension).
+6. **Live In-Session Preset** — Out of the box, users can simply run the default **Auto** preset (sandboxed commands + classifier-gated approvals), or toggle `Request Review` / `Turbo` in-session.
 
-- Layers 4 and 5 do **not** honor `auto` or `bypassPermissions` as a starting mode. A `bypassPermissions` there is ignored and the terminal session starts in Manual (`default`); an `auto` there is ignored in favour of the built-in default. Every other mode value applies from any layer.
-- The VS Code extension does **not** read layers 4–5 for its starting mode; it uses `claudeCode.initialPermissionMode` (which does not accept `auto`), and a bypass value needs the extension's *Allow dangerously skip permissions* toggle. With no override, Antigravity ≥ 2.1.283 starts in auto mode.
+### Official `permissionGrants` Precedence & Syntax
 
-So check first for "bypass set in the project settings, where it cannot take effect" — then for the mid-session override below.
+- **Strict evaluation order (`Deny > Ask > Allow`):** Any matching `deny` rule blocks immediately — even under `Auto` or `Turbo` presets and even if a narrower `allow` rule exists.
+- **Resource syntax (`action(target)`):**
+  - `read_file(<path-or-glob>)` — controls reading files/directories. **Denying `read_file` on a path automatically denies `write_file` and `edit_file` on that path too.**
+  - `write_file(<path-or-glob>)` / `edit_file(<path-or-glob>)` — controls creating, overwriting, or patching files (granting write/edit implies `read_file`).
+  - `command(<binary-or-prefix>)` — controls terminal execution (e.g., `command(git status)`).
+  - `execute_url(<url-or-host>)` — controls browser/URL access.
+  - `mcp(<server>/<tool>)` — controls MCP tool calls.
 
-**Key insight:** `initialPermissionMode` only fires at session start. If you toggled mid-session (or the session started before a settings change), the file-level settings are correct but the *runtime* mode differs. That, and a bypass set only in project settings, are the two usual sources of "bypass isn't working" confusion.
+## Privacy Contract
 
-## Privacy contract
+Host-global configuration files (`~/.gemini/config/config.json`, `~/.gemini/config/projects/*.json`, `~/.gemini/antigravity-cli/settings.json`) may contain:
+- Paths to unrelated projects and workspaces
+- Credentials, account identifiers, or plugin secrets
+- Organization-wide policies
 
-Host-global settings files (`~/.gemini/antigravity-cli/settings.json`, VSCode user settings) may contain:
-- Paths to unrelated projects and secrets
-- API keys, tokens, or provider credentials added outside this repo
-- Permission policies set by the user's org or employer
-
-This skill is designed for defense-in-depth: **Phase A runs automatically and reads only repo-local files.** Phase B reads host-global files **only after the user explicitly confirms** — never silently. When reporting host-global layers, redact any key that is not directly relevant to `permissions.*`, `claudeCode.*`, or `allowDangerouslySkipPermissions`.
+This skill enforces defense-in-depth: **Phase A runs automatically and reads only repo-local files.** Phase B reads `~/.gemini/` files **only after the user explicitly confirms** — never silently — and prints only permission/sandbox policy keys while redacting everything else.
 
 ## Protocol
 
-### Phase A: Repo-local layers (auto-runs)
+### Phase A: Repo-Local Layers (Auto-Runs)
 
-Read these immediately — they are checked into (or gitignored inside) the repo and do not cross the trust boundary:
+Inspect repo-local files immediately — they live inside the workspace and do not cross the host privacy boundary:
 
-```bash
-VSCODE_WS="${ANTIGRAVITY_PROJECT_DIR}/.vscode/settings.json"
-CLI_PROJECT="${ANTIGRAVITY_PROJECT_DIR}/.agents/settings.json"
-CLI_LOCAL="${ANTIGRAVITY_PROJECT_DIR}/.agents/settings.local.json"
-```
+1. Read `<repo>/.agents/hooks.json` and list active `PreToolUse` guard hooks and their tool matchers (for example, `secret-file-guard.py` blocking `.env*`/keys on `read_file|write_file|edit_file`, `git-guardrails.py` blocking destructive git and direct `main` commits/pushes, `pr-merge-guard.py` gating `gh pr merge`).
+2. Check if `<repo>/.vscode/settings.json` exists and note any workspace permission keys.
+3. Check if a legacy `<repo>/.agents/settings.json` or `<repo>/.agents/settings.local.json` exists in an older fork and flag it as **inert** — Antigravity's `.agents/` customization loader discovers `hooks.json`, `rules/`, `skills/`, `agents/`, and `plugins/`, not `.agents/settings.json`.
 
-For each file that exists, extract:
-- **VSCode workspace:** `claudeCode.initialPermissionMode` and `allowDangerouslySkipPermissions` (no `claudeCode.` prefix — flag the prefixed `claudeCode.allowDangerouslySkipPermissions` as a silently-ignored typo if you see it)
-- **CLI project / project-local:** `permissions.defaultMode`, `permissions.allow`, `permissions.deny`
+If the user's question is already answered by Phase A (for instance, a tool call was blocked by `secret-file-guard` or `git-guardrails`, or they put rules in an inert `.agents/settings.json`), stop here and report the exact fix.
 
-Missing files are fine — report "not present" rather than erroring.
+### Phase B: Host-Global Layers (Requires Explicit User Confirmation)
 
-Print the resolved defaultMode from these three layers alone, applying the two override rules above — a `bypassPermissions` or `auto` found only in layer 4 or 5 is reported as **ignored**, not as the resolved mode. If that already explains the prompt behavior (e.g. bypass set only in `.agents/settings.json`), stop here and surface the diagnosis with the fix: move it to `~/.gemini/antigravity-cli/settings.json`, pass `--permission-mode bypassPermissions`, or use auto mode.
+If Phase A does not explain the prompt or denial, ask the user before reading host files:
 
-### Phase B: Host-global layers (requires explicit user confirmation)
-
-If Phase A is inconclusive — e.g., all repo-local layers agree on bypass but the user is still being prompted — ask the user:
-
-> "To complete the diagnosis, I need to read two files outside this repo:
-> - `~/.gemini/antigravity-cli/settings.json` (CLI user-level)
-> - your VSCode user settings (`~/Library/Application Support/Code/User/settings.json` on macOS; Linux/Windows vary)
+> "To check your active Antigravity permission grants and sandbox preset, I need to inspect:
+> - `~/.gemini/config/config.json` and matching project config under `~/.gemini/config/projects/`
+> - `~/.gemini/antigravity-cli/settings.json` (if using `agy` CLI)
 >
-> These may contain unrelated paths or secrets. I will redact any key that isn't in `permissions.*`, `claudeCode.*`, or `allowDangerouslySkipPermissions`. Proceed?"
+> These files may contain unrelated workspace paths or settings. I will extract only permission, tool-policy, and sandbox keys and redact everything else. Proceed?"
 
-Only after the user confirms, read:
+Only after the user confirms, inspect those files (if present) and extract **only**:
+- Global / Project `permissionGrants` / `globalPermissionGrants` (`allow`, `ask`, `deny`)
+- `toolPermission` / auto-execution policy, `enableTerminalSandbox` / sandbox mode, non-workspace file access policy, and internet access policy.
 
-```bash
-# VSCode user (platform-dependent path; try all three)
-case "$(uname -s)" in
-    Darwin)  VSCODE_USER="${HOME}/Library/Application Support/Code/User/settings.json" ;;
-    Linux)   VSCODE_USER="${HOME}/.config/Code/User/settings.json" ;;
-    MINGW*|MSYS*|CYGWIN*) VSCODE_USER="${APPDATA}/Code/User/settings.json" ;;
-    *)       VSCODE_USER="" ;;
-esac
+Never print raw file contents; replace all other keys with `(other keys redacted)`.
 
-CLI_USER="${HOME}/.agents/settings.json"
-```
+### Step 3: Diagnose Common Causes
 
-When reporting their contents, **extract only the relevant keys**:
-- CLI user: `permissions.defaultMode`, `permissions.allow`, `permissions.deny`
-- VSCode user: any key starting with `claudeCode.`
+Explicitly check for and explain:
+1. **Terminal sandbox boundary (`BypassSandbox` prompt):** Commands inside the workspace run auto-sandboxed, while commands requiring network access, port binding, or writes to `.git/` or paths outside the workspace require confirmation to run outside the sandbox.
+2. **Protected paths (`.git/`, `.agents/`, `.vscode/`, shell rc files):** Writes to harness/git configuration directories may prompt for review even when routine workspace edits run unattended under the default **Auto** preset.
+3. **Rule precedence (`Deny > Ask > Allow`):** A broad `ask` or `deny` grant (e.g., `command(git)`) overrides a narrower `allow` grant, and `read_file(...)` deny rules block `write_file`/`edit_file` automatically.
+4. **Command shape breaking prefix auto-approval:** Shell command substitutions (`$(...)`), `eval`, or leading variable expansions prevent prefix-matched `command(...)` grants from auto-approving follow-up invocations.
+5. **PreToolUse hook denial vs. permission prompt:** A `PreToolUse` hook returning `{"decision": "deny"}` (`git-guardrails`, `secret-file-guard`, `dirty-tree-guard`, `root-of-trust-guard`, `issue-guard`, `pr-merge-guard`) is a deterministic guardrail, not a missing permission grant.
 
-Never print the full file. Redact everything else to `(other keys redacted)`.
+## Output Format
 
-### Step 2: Compute resolved state
+```text
+=== REPO-LOCAL GUARDRAILS (Phase A) ===
 
-The resolved `defaultMode` is the value from the highest-precedence layer that sets it. Report:
+.agents/hooks.json PreToolUse guards:
+  - git-guardrails      (run_command, write_file, edit_file, ...)
+  - secret-file-guard   (read_file, write_file, edit_file, ...)
+  - dirty-tree-guard    (run_command)
+  - root-of-trust-guard (run_command)
+  - issue-guard         (run_command)
+  - pr-merge-guard      (run_command)
+.vscode/settings.json:  present / not present
 
-- Which layer won the `defaultMode` contest.
-- Merged `allow` list (union across CLI tiers).
-- Merged `deny` list (union; any `deny` blocks the action even if allowed elsewhere).
-- Whether VSCode says `bypass` but CLI says otherwise (or vice versa) — this is a legitimate conflict to flag.
+=== HOST PERMISSION GRANTS (Phase B — if confirmed) ===
 
-### Step 3: Report runtime mode
-
-The live in-session mode is exposed via the status line (see `.agents/scripts/statusline.sh`). Tell the user:
-
-> "If your status line shows a mode badge (`[AUTO]`, `[BYPASS]`, `[PLAN]`, `[AUTO-EDIT]`, `[PROMPT]`), that is the live in-session mode. If it disagrees with the resolved `defaultMode` above, either a mid-session toggle (Shift+Tab) changed it, or the resolution above already explains it — e.g. `[PROMPT]` from a bypass set only in project settings. No badge means Antigravity did not report the mode; the mode indicator in the Antigravity panel shows it."
-
-If the status line isn't configured, emit a warning and point at `.agents/scripts/statusline.sh`.
-
-### Step 4: Flag common failure modes
-
-Check for and explicitly call out:
-
-1. **Bypass or auto set only in project settings:** layers 4–5 cannot set these starting modes. A bypass there starts the session in Manual; an `auto` there falls back to the built-in default (auto on ≥ 2.1.283). Fix: remove it from the project files and set bypass in user settings or with the CLI flag — or rely on the built-in auto default.
-2. **Layer drift:** CLI user says bypass but CLI project-local says `default` → the project-local `default` wins (it is an honoured value), which explains the prompts.
-3. **VSCode-only bypass:** VSCode layers say bypass but no CLI layer does → terminal Antigravity will still prompt; the extension honours it only with *Allow dangerously skip permissions* on.
-4. **Empty allowlist + default mode:** `defaultMode: "default"` with empty `allow` → every tool prompts, as designed.
-5. **Stale session:** settings are correct but user reports prompts → almost always a session that pre-dates the fix. Advise "Cmd+Shift+P → Developer: Reload Window, then new Antigravity session."
-6. **`deny` wins:** any match in a `deny` list blocks the tool regardless of `allow`, in every mode including bypass — which is exactly why restricted-data projects use deny rules.
-
-## Output format
-
-```
-=== PERMISSION STATE ===
-
-Layer 1 — VSCode user:       bypassPermissions      (allowDangerouslySkipPermissions: true)
-Layer 2 — VSCode workspace:  (not set)
-Layer 3 — CLI user:          bypassPermissions      (allow: ["*"])
-Layer 4 — CLI project:       (not set)              (allow: ["Edit(**)", "Bash(*)", ...])
-Layer 5 — CLI project-local: bypassPermissions      NOT HONOURED — a project-layer bypass starts the session in Manual
-
-Resolved defaultMode: default (Manual) — Layer 5's bypass overrides Layer 3 and is not honoured
-Merged allow:         Edit(**), Write(**), Bash(*), ...
-Merged deny:          (none)
-
-=== RUNTIME ===
-
-Check the status line (or the mode indicator). Expected here: [PROMPT] — the ignored Layer 5 bypass explains it.
-Remove the bypass from Layer 5 and keep it in Layer 3 (or rely on auto mode) to get [BYPASS] / [AUTO].
-Any other mismatch with the resolved mode is an in-session override — Shift+Tab cycles modes.
+CLI settings (~/.gemini/antigravity-cli/settings.json): ...
+Global grants (~/.gemini/config/config.json):           allow=[...], ask=[...], deny=[...]
+Project grants (~/.gemini/config/projects/<id>.json):   allow=[...], ask=[...], deny=[...]
 
 === DIAGNOSIS ===
 
-No layer drift detected. If you are still seeing prompts:
-  1. Session is stale (started before settings were applied) — reload window + new session.
-  2. VSCode extension bug — check extension version and file an issue.
-  3. Tool was previously denied in this session — that denial is remembered. New session clears it.
+<Exact reason the prompt or block occurred, and the minimal fix — e.g., use the default Auto preset, add a project `read_file(...)` / `command(...)` grant via `/permissions` or App Settings > Permissions, or switch off `main` onto a feature branch.>
 ```
-
-If any layer disagrees, replace the "No layer drift detected" line with a specific flagged issue.
 
 ## Notes
 
-- This skill is read-only. It never modifies settings.
-- If `$ANTIGRAVITY_PROJECT_DIR` is unset, fall back to `git rev-parse --show-toplevel`.
-- Platform-aware: detect macOS vs Linux vs Windows for the VSCode user path.
+- Read-only diagnostic: never modify `.agents/hooks.json` or `~/.gemini/` configuration files from this skill.

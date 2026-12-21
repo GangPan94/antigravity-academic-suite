@@ -23,13 +23,15 @@ def main() -> int:
         return 0
 
     try:
-        data = json.load(sys.stdin)
-    except (json.JSONDecodeError, EOFError):
+        data = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
+    except (json.JSONDecodeError, EOFError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
         data = {}
 
-    tool_call = data.get("toolCall", {}) or {}
-    ti = tool_call.get("args") or data.get("tool_input", {}) or {}
-    fp = ti.get("TargetFile") or ti.get("file_path") or ti.get("path", "")
+    tool_call = data.get("toolCall") if isinstance(data.get("toolCall"), dict) else {}
+    ti = tool_call.get("args") if isinstance(tool_call.get("args"), dict) else {}
+    fp = ti.get("Path") or ti.get("path") or ti.get("TargetFile") or ""
 
     workstreams_dir = "workstreams"
     if not os.path.isdir(workstreams_dir):

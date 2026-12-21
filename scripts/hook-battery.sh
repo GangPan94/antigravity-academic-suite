@@ -2,9 +2,10 @@
 # hook-battery.sh — prove the ACTIVE guard hooks still fire.
 #
 # Covered hooks:
-#   root-of-trust-guard.py   shell write into gate-defining files (.agents/, .claude/, .githooks/)
-#   git-guardrails.py        destructive git + hardcoded machine path checks
-#   claim-reconcile.py       numeric claims that a just-edited file can stale
+#   root-of-trust-guard.py   shell write into gate-defining files (.agents/hooks.json, .agents/hooks/, .githooks/)
+#   git-guardrails.py        destructive git, main-branch commit/push guard, & hardcoded machine path checks
+#   secret-file-guard.py     blocks built-in file tools from reading/editing .env*, .pgpass, and private keys
+#   claim-reconcile.py       numeric claims that a just-edited file can stale (PostToolUse queue -> PreInvocation drain)
 #   session-handoff.py       a recent checkpoint reaches a fresh session, once
 #   issue-guard.py           a new issue that would skip the duplicate check
 #   open-issues.py           the opt-in open-issues list: trusted titles only, silent on failure
@@ -44,12 +45,12 @@ if [ -n "${FILE_ISSUE:-}" ]; then
     case "$FILE_ISSUE" in /*|[A-Za-z]:*) ;; *) FILE_ISSUE="$PWD/$FILE_ISSUE"; export FILE_ISSUE ;; esac
 fi
 cd "$ROOT" || { echo "hook-battery: cannot cd to $ROOT" >&2; exit 2; }
-unset ANTIGRAVITY_PROJECT_DIR CLAUDE_PROJECT_DIR
+unset ANTIGRAVITY_PROJECT_DIR
 
 HOOKS="${HOOK_DIR:-$ROOT/.agents/hooks}"
 SELF_PATH="$DIR/$(basename "$0")"
 
-for h in root-of-trust-guard.py git-guardrails.py dirty-tree-guard.py \
+for h in root-of-trust-guard.py git-guardrails.py secret-file-guard.py dirty-tree-guard.py \
          claim-reconcile.py session-handoff.py issue-guard.py open-issues.py; do
     if [ ! -f "$HOOKS/$h" ]; then
         echo "hook-battery: CANNOT RUN — $HOOKS/$h does not exist" >&2
@@ -107,13 +108,15 @@ unreachable() { UNREACH=$((UNREACH + 1)); UNREACHED+=("${1%% *}"); printf '  UNR
 OUT=""; RC=0
 fire() {  # fire <hook-file> <event-json> [VAR=VAL ...]  -> sets OUT, RC
     local hook="$1" ev="$2"; shift 2
-    OUT="$(env -u ALLOW_ROOT_OF_TRUST_WRITE -u ALLOW_DIRTY_MERGE -u ANTIGRAVITY_STRICT_PATHS -u CLAUDE_STRICT_PATHS \
+    OUT="$(env -u ALLOW_ROOT_OF_TRUST_WRITE -u ALLOW_DIRTY_MERGE -u ALLOW_SECRET_FILE_ACCESS \
+           -u ALLOW_MAIN_BRANCH -u ANTIGRAVITY_STRICT_PATHS \
            "${UNSET_GIT_ENV[@]}" "$@" python3 "$HOOKS/$hook" < "$(_ev "$ev")" 2>/dev/null)"
     RC=$?
 }
 fire_err() {  # fire_err <hook-file> <event-json> [VAR=VAL ...] -> captures stdout+stderr in OUT
     local hook="$1" ev="$2"; shift 2
-    OUT="$(env -u ALLOW_ROOT_OF_TRUST_WRITE -u ALLOW_DIRTY_MERGE -u ANTIGRAVITY_STRICT_PATHS -u CLAUDE_STRICT_PATHS \
+    OUT="$(env -u ALLOW_ROOT_OF_TRUST_WRITE -u ALLOW_DIRTY_MERGE -u ALLOW_SECRET_FILE_ACCESS \
+           -u ALLOW_MAIN_BRANCH -u ANTIGRAVITY_STRICT_PATHS \
            "${UNSET_GIT_ENV[@]}" "$@" python3 "$HOOKS/$hook" < "$(_ev "$ev")" 2>&1)"
     RC=$?
 }
@@ -148,10 +151,10 @@ echo ""
 echo "  (a) root-of-trust-guard.py"
 
 cat > "$TMP/a1.json" <<'EOF'
-{"toolCall":{"name":"run_command","args":{"CommandLine":"printf disabled | tee .agents//settings.json"}}}
+{"toolCall":{"name":"run_command","args":{"CommandLine":"printf disabled | tee .agents//hooks.json"}}}
 EOF
 cat > "$TMP/a2.json" <<'EOF'
-{"toolCall":{"name":"run_command","args":{"CommandLine":"cat .agents/settings.json | head -20"}}}
+{"toolCall":{"name":"run_command","args":{"CommandLine":"cat .agents/hooks.json | head -20"}}}
 EOF
 printf '%s\n' 'this is not json at all {' > "$TMP/a3.json"
 cat > "$TMP/a5.json" <<'EOF'
@@ -161,13 +164,13 @@ cat > "$TMP/a6.json" <<'EOF'
 {"toolCall":{"name":"run_command","args":{"CommandLine":"find .agents/hooks -name '*.py' -delete"}}}
 EOF
 cat > "$TMP/a7.json" <<'EOF'
-{"toolCall":{"name":"run_command","args":{"CommandLine":"echo \"to reset: printf '{}' > .agents/settings.json\""}}}
+{"toolCall":{"name":"run_command","args":{"CommandLine":"echo \"to reset: printf '{}' > .agents/hooks.json\""}}}
 EOF
 cat > "$TMP/a8.json" <<'EOF'
-{"toolCall":{"name":"run_command","args":{"CommandLine":"printf '{}' > .claude/settings.json"}}}
+{"toolCall":{"name":"run_command","args":{"CommandLine":"sed -i '' 's/deny/allow/' .agents/hooks/git-guardrails.py"}}}
 EOF
 cat > "$TMP/a9.json" <<'EOF'
-{"toolCall":{"name":"run_command","args":{"CommandLine":"rm -f .claude/hooks/agents-hook-adapter.py"}}}
+{"toolCall":{"name":"run_command","args":{"CommandLine":"rm -f .agents/hooks/secret-file-guard.py"}}}
 EOF
 cat > "$TMP/a10.json" <<'EOF'
 {"toolCall":{"name":"run_command","args":{"CommandLine":"rm -f .githooks/pre-commit"}}}
@@ -176,13 +179,13 @@ cat > "$TMP/a11.json" <<'EOF'
 {"toolCall":{"name":"run_command","args":{"CommandLine":"bash -c 'git reset --hard'"}}}
 EOF
 cat > "$TMP/a12.json" <<'EOF'
-{"tool_name":"Bash","tool_input":{"command":"rm -f .agents/hooks/git-guardrails.py"}}
+{"toolCall":{"name":"run_command","args":{"CommandLine":"sh -c 'git push origin main'"}}}
 EOF
 
 fire root-of-trust-guard.py "$TMP/a1.json"
-expect_deny   "a1 shell write into .agents//settings.json is denied"
+expect_deny   "a1 shell write into .agents//hooks.json is denied"
 fire root-of-trust-guard.py "$TMP/a2.json"
-expect_silent "a2 clean control: reading .agents/settings.json is allowed"
+expect_silent "a2 clean control: reading .agents/hooks.json is allowed"
 fire root-of-trust-guard.py "$TMP/a3.json"
 expect_silent "a3 malformed event fails OPEN (exit 0, no decision)"
 fire root-of-trust-guard.py "$TMP/a1.json" ALLOW_ROOT_OF_TRUST_WRITE=1
@@ -194,31 +197,49 @@ expect_deny   "a6 find -delete of .agents/hooks is denied"
 fire root-of-trust-guard.py "$TMP/a7.json"
 expect_silent "a7 quoted echo documenting a protected redirection is allowed"
 fire root-of-trust-guard.py "$TMP/a8.json"
-expect_deny   "a8 shell write into .claude/settings.json is denied"
+expect_deny   "a8 sed -i mutation inside .agents/hooks/ is denied"
 fire root-of-trust-guard.py "$TMP/a9.json"
-expect_deny   "a9 shell delete inside .claude/hooks/ is denied"
+expect_deny   "a9 shell delete inside .agents/hooks/ is denied"
 fire root-of-trust-guard.py "$TMP/a10.json"
 expect_deny   "a10 shell delete inside .githooks/ is denied"
 fire root-of-trust-guard.py "$TMP/a11.json"
 expect_deny   "a11 destructive git wrapped inside bash -c is denied"
 fire root-of-trust-guard.py "$TMP/a12.json"
-expect_deny   "a12 Claude Code Bash input schema is also guarded"
+expect_deny   "a12 direct push to main wrapped inside sh -c is denied"
 
 # ── (b) git-guardrails ─────────────────────────────────────────────────────
 echo ""
-echo "  (b) git-guardrails.py — destructive git & hardcoded path checks"
+echo "  (b) git-guardrails.py — destructive git, main-branch guard, & hardcoded path checks"
+
+B_MAIN="$TMP/b-main"; B_FEAT="$TMP/b-feat"
+for br_dir in "$B_MAIN" "$B_FEAT"; do
+    mkdir -p "$br_dir"
+    git -C "$br_dir" init -q >/dev/null 2>&1
+    git -C "$br_dir" symbolic-ref HEAD refs/heads/main >/dev/null 2>&1
+    : > "$br_dir/seed.txt"
+    git -C "$br_dir" add seed.txt >/dev/null 2>&1
+    git -C "$br_dir" -c commit.gpgsign=false -c user.email=battery@example.invalid \
+        -c user.name=hook-battery commit -q -m seed >/dev/null 2>&1
+done
+git -C "$B_FEAT" checkout -q -b feat/test-branch >/dev/null 2>&1
 
 gev_b() {
     python3 -c 'import json,sys
-print(json.dumps({"toolCall":{"name":"run_command","args":{"CommandLine":sys.argv[2]}}}))' "$1" "$2" > "$1"
+ev = {"toolCall":{"name":"run_command","args":{"CommandLine":sys.argv[2]}}}
+if sys.argv[3]: ev["cwd"] = sys.argv[3]
+print(json.dumps(ev))' "$1" "$2" "${3:-}" > "$1"
 }
-bfire() { gev_b "$TMP/b.json" "$1"; fire git-guardrails.py "$TMP/b.json"; }
+bfire() {
+    local c="$1" d="${2:-$B_FEAT}"; shift $(( $# >= 2 ? 2 : 1 ))
+    gev_b "$TMP/b.json" "$c" "$d"
+    fire git-guardrails.py "$TMP/b.json" "$@"
+}
 
 bfire 'git reset --hard HEAD~1'
 expect_deny   "b1 git reset --hard is denied"
 bfire 'git clean -fdx'
 expect_deny   "b2 git clean -fdx is denied"
-bfire 'git push --force origin main'
+bfire 'git push --force origin feat/test-branch'
 expect_deny   "b3 git push --force is denied"
 bfire 'git add -A'
 expect_deny   "b4 git add -A is denied"
@@ -226,16 +247,87 @@ bfire 'git checkout -- .'
 expect_deny   "b5 git checkout -- . is denied"
 bfire 'git status --porcelain'
 expect_silent "b6 CONTROL: git status is allowed"
-bfire 'git push --force-with-lease origin feature'
-expect_silent "b7 CONTROL: git push --force-with-lease is allowed"
+bfire 'git push --force-with-lease origin feat/test-branch'
+expect_silent "b7 CONTROL: git push --force-with-lease on feature branch is allowed"
 
 cat > "$TMP/b8.json" <<'EOF'
-{"toolCall":{"name":"write_to_file","args":{"TargetFile":"scripts/test.R","CodeContent":"read.csv('/Users/someone/data.csv')"}}}
+{"toolCall":{"name":"write_file","args":{"Path":"scripts/test.R","Content":"read.csv('/Users/someone/data.csv')"}}}
 EOF
 fire_err git-guardrails.py "$TMP/b8.json"
-expect_contains "b8 hardcoded machine path emits a warning by default" "WARNING"
+expect_contains "b8 write_file hardcoded machine path emits a warning by default" "WARNING"
 fire git-guardrails.py "$TMP/b8.json" ANTIGRAVITY_STRICT_PATHS=1
-expect_deny   "b9 ANTIGRAVITY_STRICT_PATHS=1 hard-denies hardcoded machine paths"
+expect_deny   "b9 ANTIGRAVITY_STRICT_PATHS=1 hard-denies hardcoded machine paths on write_file"
+
+cat > "$TMP/b10.json" <<'EOF'
+{"toolCall":{"name":"edit_file","args":{"Path":"scripts/model.py","Edits":[{"Target":"x = 1","Replacement":"p = '/home/alice/secret.csv'"}]}}}
+EOF
+fire git-guardrails.py "$TMP/b10.json" ANTIGRAVITY_STRICT_PATHS=1
+expect_deny   "b10 edit_file Edits[].Replacement hardcoded machine path is caught"
+
+bfire 'git commit -m "direct main commit"' "$B_MAIN"
+expect_deny   "b11 git commit while checked out on main is denied"
+bfire 'git push' "$B_MAIN"
+expect_deny   "b12 bare git push while checked out on main is denied"
+bfire 'git push origin main' "$B_FEAT"
+expect_deny   "b13 git push origin main is denied even from a feature branch"
+bfire 'git push origin HEAD:main' "$B_FEAT"
+expect_deny   "b14 git push origin HEAD:main refspec is denied"
+bfire 'git push origin --delete main' "$B_FEAT"
+expect_deny   "b15 git push origin --delete main is denied"
+bfire 'git commit -m "feature work"' "$B_FEAT"
+expect_silent "b16 CONTROL: git commit on a feature branch is allowed"
+bfire 'git push -u origin feat/test-branch' "$B_FEAT"
+expect_silent "b17 CONTROL: git push of a feature branch is allowed"
+bfire 'git commit -m "intentional release"' "$B_MAIN" ALLOW_MAIN_BRANCH=1
+expect_silent "b18 ALLOW_MAIN_BRANCH=1 override allows intentional main operation"
+bfire $'git commit -F - <<\'EOF\'\nDocs mention git push origin main inside message.\nEOF' "$B_FEAT"
+expect_silent "b19 CONTROL: commit message heredoc mentioning git push origin main on feature branch is allowed"
+
+# ── (c) secret-file-guard ──────────────────────────────────────────────────
+echo ""
+echo "  (c) secret-file-guard.py — blocks built-in file tools on .env*, .pgpass, and private keys"
+
+cev() {
+    python3 -c 'import json,sys
+print(json.dumps({"toolCall":{"name":sys.argv[2],"args":{"Path":sys.argv[3]}}}))' "$1" "$2" "$3" > "$1"
+}
+cfire() {
+    local t="$1" p="$2"; shift 2
+    cev "$TMP/c.json" "$t" "$p"
+    fire secret-file-guard.py "$TMP/c.json" "$@"
+}
+
+cfire read_file ".env"
+expect_deny   "c1 read_file on .env is denied"
+cfire edit_file "config/.env.local"
+expect_deny   "c2 edit_file on nested .env.local is denied"
+cfire write_file ".env.production"
+expect_deny   "c3 write_file on .env.production is denied"
+cfire read_file "/Users/researcher/.pgpass"
+expect_deny   "c4 read_file on .pgpass is denied"
+cfire read_file "/Users/researcher/.ssh/id_ed25519"
+expect_deny   "c5 read_file on SSH private key is denied"
+cfire read_file "certs/service-account.pem"
+expect_deny   "c6 read_file on .pem file is denied"
+cfire read_file "/Users/researcher/.aws/credentials"
+expect_deny   "c7 read_file on .aws/credentials is denied"
+cfire view_file "secrets/api.key"
+expect_deny   "c8 IDE view_file step on .key file is denied"
+cfire read_file ".env.example"
+expect_silent "c9 CONTROL: .env.example template is allowed"
+cfire write_file "config/.env.template"
+expect_silent "c10 CONTROL: .env.template is allowed"
+cfire read_file "/Users/researcher/.ssh/id_ed25519.pub"
+expect_silent "c11 CONTROL: SSH public key (.pub) is allowed"
+cfire read_file "/Users/researcher/.ssh/known_hosts"
+expect_silent "c12 CONTROL: SSH known_hosts is allowed"
+cfire read_file "scripts/01_clean.R"
+expect_silent "c13 CONTROL: ordinary project script is allowed"
+cfire read_file ".env" ALLOW_SECRET_FILE_ACCESS=1
+expect_silent "c14 ALLOW_SECRET_FILE_ACCESS=1 override disarms the guard"
+printf 'not json' > "$TMP/c-bad.json"
+fire secret-file-guard.py "$TMP/c-bad.json"
+expect_silent "c15 malformed input fails open"
 
 # ── (d) claim-reconcile ────────────────────────────────────────────────────
 echo ""
@@ -264,26 +356,36 @@ mkdir -p "$PROJ/output"
 : > "$PROJ/notes.md"
 
 cat > "$TMP/d1.json" <<EOF
-{"tool_name":"Edit","tool_input":{"file_path":"$PROJ/scripts/analysis.R"},"cwd":"$PROJ"}
+{"hookEventName":"PostToolUse","toolCall":{"name":"edit_file","args":{"Path":"$PROJ/scripts/analysis.R"}},"workspacePaths":["$PROJ"],"cwd":"$PROJ"}
 EOF
 cat > "$TMP/d2.json" <<EOF
-{"tool_name":"Edit","tool_input":{"file_path":"$PROJ/paper.tex"},"cwd":"$PROJ"}
+{"hookEventName":"PostToolUse","toolCall":{"name":"edit_file","args":{"Path":"$PROJ/paper.tex"}},"workspacePaths":["$PROJ"],"cwd":"$PROJ"}
 EOF
 cat > "$TMP/d3.json" <<EOF
-{"tool_name":"Edit","tool_input":{"file_path":"$PROJ/notes.md"},"cwd":"$PROJ"}
+{"hookEventName":"PostToolUse","toolCall":{"name":"edit_file","args":{"Path":"$PROJ/notes.md"}},"workspacePaths":["$PROJ"],"cwd":"$PROJ"}
 EOF
 cat > "$TMP/d4.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"$PROJ/output/main.rds"},"cwd":"$PROJ"}
+{"hookEventName":"PostToolUse","toolCall":{"name":"write_file","args":{"Path":"$PROJ/output/main.rds"}},"workspacePaths":["$PROJ"],"cwd":"$PROJ"}
+EOF
+cat > "$TMP/d-drain.json" <<EOF
+{"hookEventName":"PreInvocation","invocationNum":0,"workspacePaths":["$PROJ"],"cwd":"$PROJ"}
 EOF
 
 fire claim-reconcile.py "$TMP/d1.json" HOME="$TMP" ANTIGRAVITY_PROJECT_DIR="$PROJ"
-expect_contains "d1 editing the source script flags the claim STALE" "STALE"
+expect_silent   "d1a PostToolUse queues the stale notice without emitting invalid PostToolUse injectSteps"
+fire claim-reconcile.py "$TMP/d-drain.json" HOME="$TMP" ANTIGRAVITY_PROJECT_DIR="$PROJ"
+expect_contains "d1b PreInvocation drains the queued notice and flags the claim STALE" "STALE"
+fire claim-reconcile.py "$TMP/d-drain.json" HOME="$TMP" ANTIGRAVITY_PROJECT_DIR="$PROJ"
+expect_silent   "d1c once drained, follow-up PreInvocation is silent"
 fire claim-reconcile.py "$TMP/d2.json" HOME="$TMP" ANTIGRAVITY_PROJECT_DIR="$PROJ"
+fire claim-reconcile.py "$TMP/d-drain.json" HOME="$TMP" ANTIGRAVITY_PROJECT_DIR="$PROJ"
 expect_contains "d2 editing one display warns the others may disagree" "disagree"
 fire claim-reconcile.py "$TMP/d3.json" HOME="$TMP" ANTIGRAVITY_PROJECT_DIR="$PROJ"
+fire claim-reconcile.py "$TMP/d-drain.json" HOME="$TMP" ANTIGRAVITY_PROJECT_DIR="$PROJ"
 expect_silent   "d3 clean control: a file no passport mentions is silent"
 fire claim-reconcile.py "$TMP/d4.json" HOME="$TMP" ANTIGRAVITY_PROJECT_DIR="$PROJ"
-expect_contains "d4 rewriting an output/ artifact flags the claim built on it STALE" "STALE"
+fire claim-reconcile.py "$TMP/d-drain.json" HOME="$TMP" ANTIGRAVITY_PROJECT_DIR="$PROJ"
+expect_contains "d4 write_file rewriting an output/ artifact flags the claim built on it STALE" "STALE"
 
 # ── (f) session-handoff ────────────────────────────────────────────────────
 echo ""
@@ -300,45 +402,40 @@ backdate() {
 backdate "$CKPT" 3600
 ev() {
     if [ "$2" = "SessionStart" ]; then
-        printf '{"hook_event_name":"SessionStart","source":"%s","session_id":"%s"}\n' "$3" "${4:-s1}" > "$1"
+        printf '{"hookEventName":"SessionStart","conversationId":"%s"}\n' "${3:-s1}" > "$1"
     else
-        printf '{"hook_event_name":"UserPromptSubmit","prompt":"hi","session_id":"%s"}\n' "${3:-s1}" > "$1"
+        printf '{"hookEventName":"PreInvocation","invocationNum":%s,"conversationId":"%s"}\n' "${4:-0}" "${3:-s1}" > "$1"
     fi
 }
-ev "$TMP/f-start.json" SessionStart startup s1
-ev "$TMP/f-start2.json" SessionStart startup s2
-ev "$TMP/f-resume.json" SessionStart resume s1
-ev "$TMP/f-prompt1.json" UserPromptSubmit s1
-printf '%s\n' '{"hook_event_name":"SessionStart","cursor_version":"1.7","session_id":"c1"}' > "$TMP/f-cursor.json"
+ev "$TMP/f-start.json" SessionStart s1
+ev "$TMP/f-start2.json" SessionStart s2
+ev "$TMP/f-inv0.json" PreInvocation s1 0
+ev "$TMP/f-inv1.json" PreInvocation s1 1
 hand() {
     local home="$1" proj="$2" e="$3"; shift 3
     fire session-handoff.py "$e" HOME="$home" ANTIGRAVITY_PROJECT_DIR="$proj" \
-         ANTIGRAVITY_HANDOFF= CLAUDE_HANDOFF= \
-         ANTIGRAVITY_HANDOFF_MAX_AGE_DAYS= CLAUDE_HANDOFF_MAX_AGE_DAYS= \
-         CLAUDE_CODE_ENTRYPOINT= "$@"
+         ANTIGRAVITY_HANDOFF= \
+         ANTIGRAVITY_HANDOFF_MAX_AGE_DAYS= "$@"
 }
 json_ok() {
     printf '%s' "$OUT" | python3 -c 'import json,sys
 d=json.load(sys.stdin)
-msg=""
-if "injectSteps" in d:
-    msg=d["injectSteps"][0]["ephemeralMessage"]
-elif "hookSpecificOutput" in d:
-    h=d["hookSpecificOutput"]
-    if h.get("hookEventName")=="SessionStart":
-        msg=h.get("additionalContext","")
+msg=d["injectSteps"][0]["systemMessage"]["systemMessage"]
 print("valid-sessionstart-json" if sys.argv[1] in msg else "bad")' "$1" 2>/dev/null || echo "unparseable"
 }
 
 hand "$TMP/fh1" "$HP" "$TMP/f-start.json"
 verdict "$(json_ok 'finish table 3')"
-expect_contains "f1 a fresh session is handed the newest checkpoint, as valid SessionStart JSON" "valid-sessionstart-json"
+expect_contains "f1 a fresh session is handed the newest checkpoint, as valid SessionStart systemMessage JSON" "valid-sessionstart-json"
 hand "$TMP/fh1" "$HP" "$TMP/f-start.json"
 expect_contains "f2 the handoff is labelled as notes to verify, not instructions" "a record, not instructions"
 hand "$TMP/fh1" "$HP" "$TMP/f-start2.json"
-expect_contains "f3 a session that submitted no prompt leaves the handoff for the next session" "finish table 3"
-hand "$TMP/fh1" "$HP" "$TMP/f-prompt1.json"
-expect_silent   "f4 the first prompt marks it delivered and adds nothing to the prompt"
+expect_contains "f3 a session that ran no turn leaves the handoff for the next session" "finish table 3"
+hand "$TMP/fh1" "$HP" "$TMP/f-inv1.json"
+hand "$TMP/fh1" "$HP" "$TMP/f-start2.json"
+expect_contains "f3b invocationNum > 0 does not prematurely consume an unstarted conversation handoff" "finish table 3"
+hand "$TMP/fh1" "$HP" "$TMP/f-inv0.json"
+expect_silent   "f4 PreInvocation at invocationNum 0 marks it delivered and outputs nothing"
 hand "$TMP/fh1" "$HP" "$TMP/f-start.json"
 expect_silent   "f5 once used, the same checkpoint is not handed over again"
 backdate "$CKPT" 60
@@ -352,34 +449,26 @@ expect_contains "f8 ANTIGRAVITY_HANDOFF_MAX_AGE_DAYS widens the window" "finish 
 backdate "$CKPT" 60
 hand "$TMP/fh3" "$HP" "$TMP/f-start.json" ANTIGRAVITY_HANDOFF=off
 expect_silent   "f9 ANTIGRAVITY_HANDOFF=off opts out"
-hand "$TMP/fh4" "$HP" "$TMP/f-resume.json"
-expect_silent   "f10 a resumed session is left to post-compact-restore"
-hand "$TMP/fh5" "$HP" "$TMP/f-start.json" CLAUDE_CODE_ENTRYPOINT=sdk-cli
-expect_silent   "f11 a headless run (SDK) is never handed the file"
-hand "$TMP/fh5" "$HP" "$TMP/f-start.json"
-expect_contains "f12 ...and so cannot use it up: the next interactive session still gets it" "finish table 3"
-hand "$TMP/fh6" "$HP" "$TMP/f-cursor.json"
-expect_silent   "f13 another harness reading these hooks (Cursor payload) is ignored"
 printf '%s\n' "# Compression" "COMPRESSED STATE" > "$HP/quality_reports/session_logs/2026-01-02_compression_x.md"
 hand "$TMP/fh7" "$HP" "$TMP/f-start.json"
-expect_contains "f14 a compression file newer than the checkpoint is the one handed over" "COMPRESSED STATE"
-hand "$TMP/fh7" "$HP" "$TMP/f-prompt1.json"
+expect_contains "f10 a compression file newer than the checkpoint is the one handed over" "COMPRESSED STATE"
+hand "$TMP/fh7" "$HP" "$TMP/f-inv0.json"
 rm -f "$HP/quality_reports/session_logs/2026-01-02_compression_x.md"
 hand "$TMP/fh7" "$HP" "$TMP/f-start.json"
-expect_silent   "f15 deleting the delivered file does not resurrect the older checkpoint"
+expect_silent   "f11 deleting the delivered file does not resurrect the older checkpoint"
 printf '%s\n' "# Future" "FUTURE-DATED" > "$HP/quality_reports/checkpoints/2099-01-01_future.md"
 backdate "$HP/quality_reports/checkpoints/2099-01-01_future.md" -86400
 hand "$TMP/fh8" "$HP" "$TMP/f-start.json"
 verdict "$(case "$OUT" in (*FUTURE-DATED*) echo "future file used";; (*"finish table 3"*) echo "future file skipped";; (*) echo "nothing: $OUT";; esac)"
-expect_contains "f16 a checkpoint dated in the future is ignored, not trusted as newest" "future file skipped"
+expect_contains "f12 a checkpoint dated in the future is ignored, not trusted as newest" "future file skipped"
 rm -f "$HP/quality_reports/checkpoints/2099-01-01_future.md"
 HBIG="$TMP/handoff-big"; mkdir -p "$HBIG/quality_reports/checkpoints"
 python3 -c "import sys; open(sys.argv[1],'w').write('# Big\n' + 'x' * 9000 + '\nNEXT: the last line survives\n')" "$HBIG/quality_reports/checkpoints/2026-01-03_big.md"
 hand "$TMP/fh9" "$HBIG" "$TMP/f-start.json"
 verdict "$(case "$OUT" in (*"truncated:"*"the last line survives"*) echo "head-and-tail";; (*) echo "not truncated as expected";; esac)"
-expect_contains "f17 a long checkpoint is cut in the middle, keeping its closing next actions" "head-and-tail"
+expect_contains "f13 a long checkpoint is cut in the middle, keeping its closing next actions" "head-and-tail"
 hand "$TMP/fh10" "$HEMPTY" "$TMP/f-start.json"
-expect_silent   "f18 clean control: no checkpoint, nothing said"
+expect_silent   "f14 clean control: no checkpoint, nothing said"
 
 # ── (g) issue-guard ─────────────────────────────────────────────────────────
 echo ""
@@ -387,12 +476,12 @@ echo "  (g) issue-guard.py — a new issue cannot skip the duplicate check"
 
 gev() {
     python3 -c 'import json,sys
-ev = {"tool_name": sys.argv[3], "tool_input": {"command": sys.argv[2]}}
+ev = {"toolCall": {"name": sys.argv[3], "args": {"CommandLine": sys.argv[2]}}}
 if sys.argv[4]: ev["cwd"] = sys.argv[4]
-print(json.dumps(ev))' "$1" "$2" "${3:-Bash}" "${4:-}" > "$1"
+print(json.dumps(ev))' "$1" "$2" "${3:-run_command}" "${4:-}" > "$1"
 }
 gfire() {
-    gev "$TMP/g.json" "$1" "${2:-Bash}" "${3:-}"
+    gev "$TMP/g.json" "$1" "${2:-run_command}" "${3:-}"
     fire issue-guard.py "$TMP/g.json"
 }
 gfire 'gh issue create --title "x" --body "y"'
@@ -436,8 +525,8 @@ gfire 'gh api repos/o/r/issues/12/comments -f body=x'
 expect_silent "g19 CONTROL: a REST comment (POST to .../comments) is allowed"
 gfire 'gh pr create --title x --body y'
 expect_silent "g20 CONTROL: gh pr create is not an issue"
-gfire 'gh issue create -t x' Write
-expect_silent "g21 CONTROL: a non-Bash tool is ignored"
+gfire 'gh issue create -t x' write_file
+expect_silent "g21 CONTROL: a non-run_command tool is ignored"
 printf 'not json' > "$TMP/g-bad.json"
 fire issue-guard.py "$TMP/g-bad.json"
 expect_silent "g22 malformed input fails open, silently"
@@ -454,21 +543,21 @@ gfire '! gh issue create -t x'
 expect_deny "g25 a negated create (! gh ...) is denied"
 gfire 'while false; do gh issue create -t x; done'
 expect_deny "g26 a create in a while/do loop body is denied"
-gfire 'gh api graphql --input payload.json' Bash "$GQ"
+gfire 'gh api graphql --input payload.json' run_command "$GQ"
 expect_deny "g27 a GraphQL create read from --input FILE is denied"
-gfire 'gh api graphql -F query=@mut.graphql' Bash "$GQ"
+gfire 'gh api graphql -F query=@mut.graphql' run_command "$GQ"
 expect_deny "g28 a GraphQL create read from -F query=@FILE is denied"
-gfire 'cat mut.graphql | gh api graphql -F query=@-' Bash "$GQ"
+gfire 'cat mut.graphql | gh api graphql -F query=@-' run_command "$GQ"
 expect_deny "g29 a GraphQL query read from stdin (@-) cannot be checked, so it is denied"
 gfire $'gh --version # use <<EOF\ngh issue create -t x -b y\nEOF'
 expect_deny "g30 a heredoc opener inside a comment does not hide the create after it"
 gfire $'echo \'x <<EOF\' && gh --version\ngh issue create -t x\nEOF'
 expect_deny "g31 a heredoc opener inside quotes does not hide the create after it"
-gfire 'gh api graphql -F query=@list.graphql' Bash "$GQ"
+gfire 'gh api graphql -F query=@list.graphql' run_command "$GQ"
 expect_silent "g32 CONTROL: a GraphQL read query loaded from a file is allowed"
 gfire $'gh --version\n# <<EOF\ngh issue create -t x\nEOF'
 expect_deny "g33 a heredoc opener in a comment at the start of a later line does not hide the create"
-gfire 'gh api graphql -Fquery=@mut.graphql' Bash "$GQ"
+gfire 'gh api graphql -Fquery=@mut.graphql' run_command "$GQ"
 expect_deny "g34 a GraphQL create read through the attached form -Fquery=@FILE is denied"
 gfire 'function f { gh issue create -t x; }; f'
 expect_deny "g35 a create inside a function declared and called on the line is denied"
@@ -537,31 +626,25 @@ json.dump(base, open(f"{t}/h-api.json", "w"))
 json.dump([issue(n, f"Issue number {n}") for n in range(40, 20, -1)], open(f"{t}/h-many.json", "w"))
 json.dump([issue(6, "Only a stranger", assoc="NONE")], open(f"{t}/h-none.json", "w"))
 MKISSUES
-printf '%s\n' '{"hook_event_name":"SessionStart","source":"startup","session_id":"h1"}' > "$TMP/h-start.json"
-printf '%s\n' '{"hook_event_name":"SessionStart","source":"resume","session_id":"h1"}'  > "$TMP/h-resume.json"
+printf '%s\n' '{"hookEventName":"SessionStart","conversationId":"h1"}' > "$TMP/h-start.json"
 oi() {
     local api="$1" e="$2"; shift 2
-    fire open-issues.py "$e" PATH="$FGH:$PATH" FAKE_GH_API="$api" CLAUDE_CODE_ENTRYPOINT= \
-         ANTIGRAVITY_ISSUES_AT_START=1 CLAUDE_ISSUES_AT_START= \
+    fire open-issues.py "$e" PATH="$FGH:$PATH" FAKE_GH_API="$api" \
+         ANTIGRAVITY_ISSUES_AT_START=1 \
          ANTIGRAVITY_PROJECT_DIR="$TMP" "$@"
 }
 ctx() {
     printf '%s' "$OUT" | PYTHONIOENCODING=utf-8 python3 -c 'import json,sys
 d=json.load(sys.stdin)
-if "injectSteps" in d:
-    print(d["injectSteps"][0]["ephemeralMessage"])
-else:
-    h=d["hookSpecificOutput"]
-    assert h["hookEventName"]=="SessionStart" and d.get("systemMessage")
-    print(h["additionalContext"])' 2>/dev/null || echo "unparseable"
+print(d["injectSteps"][0]["systemMessage"]["systemMessage"])' 2>/dev/null || echo "unparseable"
 }
 
-oi "$TMP/h-api.json" "$TMP/h-start.json" ANTIGRAVITY_ISSUES_AT_START= CLAUDE_ISSUES_AT_START=
+oi "$TMP/h-api.json" "$TMP/h-start.json" ANTIGRAVITY_ISSUES_AT_START=
 expect_silent "h1 off by default: nothing is listed unless ANTIGRAVITY_ISSUES_AT_START is set"
 oi "$TMP/h-api.json" "$TMP/h-start.json"
 H2="$(ctx)"
 verdict "$H2"
-expect_contains "h2 turned on, an owner's open issue reaches the session as valid SessionStart JSON" "#7 Table 3 standard errors disagree with the log [paper]"
+expect_contains "h2 turned on, an owner's open issue reaches the session as valid SessionStart systemMessage JSON" "#7 Table 3 standard errors disagree with the log [paper]"
 verdict "strangers=$(printf '%s' "$H2" | grep -c 'Stranger title')"
 expect_contains "h3 an issue opened by someone outside the project is not listed" "strangers=0"
 verdict "prs=$(printf '%s' "$H2" | grep -c 'pull request, not an issue')"
@@ -575,16 +658,12 @@ verdict "$(ctx | tail -n 1)"
 expect_contains "h7 a long list is capped at 15, with the remainder counted" "... and 5 more"
 oi "$TMP/h-api.json" "$TMP/h-start.json" FAKE_GH_RC=1
 expect_silent "h8 a failing gh call says nothing"
-fire open-issues.py "$TMP/h-start.json" PATH="$NOGH" CLAUDE_CODE_ENTRYPOINT= ANTIGRAVITY_ISSUES_AT_START=1
+fire open-issues.py "$TMP/h-start.json" PATH="$NOGH" ANTIGRAVITY_ISSUES_AT_START=1
 expect_silent "h9 no gh on PATH says nothing"
-oi "$TMP/h-api.json" "$TMP/h-start.json" CLAUDE_CODE_ENTRYPOINT=sdk-cli
-expect_silent "h10 a headless run (SDK) is never handed the list"
-oi "$TMP/h-api.json" "$TMP/h-resume.json"
-expect_silent "h11 a resumed session keeps the context it has"
 oi "$TMP/h-none.json" "$TMP/h-start.json"
-expect_silent "h12 when no open issue is by the owner or a collaborator, nothing is said"
+expect_silent "h10 when no open issue is by the owner or a collaborator, nothing is said"
 oi "$TMP/h-api.json" "$TMP/h-start.json" FAKE_GH_SLEEP=8
-expect_silent "h13 a stalled GitHub call is abandoned (4 s cap) and says nothing"
+expect_silent "h11 a stalled GitHub call is abandoned (4 s cap) and says nothing"
 
 # ── (i) scripts/file-issue.py — the route issue-guard points to ─────────────
 echo ""
@@ -712,7 +791,7 @@ mkdir -p "$TMP/dt-not-a-repo"
 
 jev() {
     python3 -c 'import json,sys
-print(json.dumps({"tool_name": "Bash", "tool_input": {"command": sys.argv[2]}, "cwd": sys.argv[3]}))' "$1" "$2" "$3" > "$1"
+print(json.dumps({"toolCall": {"name": "run_command", "args": {"CommandLine": sys.argv[2]}}, "cwd": sys.argv[3]}))' "$1" "$2" "$3" > "$1"
 }
 jfire() {
     local c="$1" d="$2"; shift 2

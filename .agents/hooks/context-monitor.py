@@ -8,7 +8,7 @@ Monitors approximate context usage and injects progressive reminders:
 - At 90%: caution-level note (finish the current task at full quality)
 
 Hook Event: PreInvocation
-Output contract: emits JSON on stdout with `injectSteps: [{"ephemeralMessage": "..."}]`
+Output contract: emits JSON on stdout with `injectSteps: [{"systemMessage": {"systemMessage": "..."}}]`
 """
 
 from __future__ import annotations
@@ -53,7 +53,7 @@ def read_cache(session_dir: Path) -> dict:
     if not cache_file.exists():
         return {}
     try:
-        return json.loads(cache_file.read_text())
+        return json.loads(cache_file.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, IOError):
         return {}
 
@@ -61,14 +61,14 @@ def read_cache(session_dir: Path) -> dict:
 def save_cache(session_dir: Path, data: dict) -> None:
     cache_file = session_dir / "context-monitor-cache.json"
     try:
-        cache_file.write_text(json.dumps(data, indent=2))
+        cache_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
     except IOError:
         pass
 
 
 def estimate_context_percentage(hook_input: dict, session_dir: Path) -> float:
     window = _env_int("ANTIGRAVITY_CONTEXT_WINDOW_TOKENS", DEFAULT_CONTEXT_WINDOW_TOKENS)
-    transcript_path = hook_input.get("transcriptPath") or hook_input.get("transcript_path", "")
+    transcript_path = hook_input.get("transcriptPath", "")
     if transcript_path:
         try:
             size_bytes = os.path.getsize(transcript_path)
@@ -124,7 +124,9 @@ def emit(msg: str) -> None:
     print(json.dumps({
         "injectSteps": [
             {
-                "ephemeralMessage": msg
+                "systemMessage": {
+                    "systemMessage": msg
+                }
             }
         ]
     }))
@@ -132,8 +134,10 @@ def emit(msg: str) -> None:
 
 def run_context_monitor() -> int:
     try:
-        hook_input = json.load(sys.stdin)
-    except (json.JSONDecodeError, IOError):
+        hook_input = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
+    except (json.JSONDecodeError, IOError, ValueError):
+        hook_input = {}
+    if not isinstance(hook_input, dict):
         hook_input = {}
 
     workspace_paths = hook_input.get("workspacePaths", [])
@@ -143,7 +147,7 @@ def run_context_monitor() -> int:
     percentage = estimate_context_percentage(hook_input, session_dir)
 
     try:
-        (session_dir / "context-pct.txt").write_text(f"{percentage:.0f}")
+        (session_dir / "context-pct.txt").write_text(f"{percentage:.0f}", encoding="utf-8")
     except Exception:
         pass
 

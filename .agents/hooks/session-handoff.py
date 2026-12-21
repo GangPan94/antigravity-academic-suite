@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Session Handoff Hook (SessionStart "startup" + UserPromptSubmit)
+Session Handoff Hook (SessionStart + PreInvocation)
 
 A fresh session starts with no memory of the last one. If a /checkpoint (or a
 /compress-session file) was saved recently, this hands it to the new session,
@@ -9,13 +9,14 @@ so work resumes where it stopped instead of being re-derived.
 - Source: the newest of quality_reports/checkpoints/*.md and
   quality_reports/session_logs/*_compression_*.md, by modification time, if
   written within ANTIGRAVITY_HANDOFF_MAX_AGE_DAYS (default 7).
-- Delivered on use, not on start: SessionStart records PENDING; UserPromptSubmit
-  marks delivered_mtime.
-- Opt out with ANTIGRAVITY_HANDOFF=off (or CLAUDE_HANDOFF=off).
+- Delivered on use, not on start: SessionStart records PENDING keyed by
+  `conversationId`; PreInvocation (at `invocationNum == 0` when a user turn
+  runs) marks `delivered_mtime`.
+- Opt out with ANTIGRAVITY_HANDOFF=off.
 
 Output contract (Antigravity SessionStart):
-  exit 0 + JSON {"injectSteps": [{"ephemeralMessage": "..."}]} on stdout.
-UserPromptSubmit: exit 0 and no output.
+  exit 0 + JSON {"injectSteps": [{"systemMessage": {"systemMessage": "..."}}]} on stdout.
+PreInvocation: exit 0 and no output.
 """
 
 from __future__ import annotations
@@ -39,13 +40,12 @@ def _project_dir(data: dict) -> str:
     return (
         (workspace_paths[0] if workspace_paths else "")
         or os.environ.get("ANTIGRAVITY_PROJECT_DIR", "")
-        or os.environ.get("CLAUDE_PROJECT_DIR", "")
         or data.get("cwd", "")
     )
 
 
 def state_path(project: str = "") -> Path:
-    pd = project or os.environ.get("ANTIGRAVITY_PROJECT_DIR", "") or os.environ.get("CLAUDE_PROJECT_DIR", "")
+    pd = project or os.environ.get("ANTIGRAVITY_PROJECT_DIR", "")
     h = hashlib.md5(pd.encode()).hexdigest()[:8] if pd else "default"
     d = Path.home() / ".gemini" / "antigravity" / "sessions" / h
     d.mkdir(parents=True, exist_ok=True)
@@ -71,11 +71,7 @@ def save_state(p: Path, st: dict) -> None:
 
 def max_age_days() -> float:
     try:
-        v = float(
-            os.environ.get("ANTIGRAVITY_HANDOFF_MAX_AGE_DAYS", "")
-            or os.environ.get("CLAUDE_HANDOFF_MAX_AGE_DAYS", "")
-            or DEFAULT_MAX_AGE_DAYS
-        )
+        v = float(os.environ.get("ANTIGRAVITY_HANDOFF_MAX_AGE_DAYS", "") or DEFAULT_MAX_AGE_DAYS)
         return v if v > 0 else DEFAULT_MAX_AGE_DAYS
     except ValueError:
         return DEFAULT_MAX_AGE_DAYS
@@ -98,14 +94,18 @@ def excerpt(text: str, rel: str) -> str:
     return f"{head}\n\n[… truncated: {dropped} characters omitted here — read {rel} for the full file …]\n\n{tail}"
 
 
-def on_prompt(data: dict) -> int:
+def on_pre_invocation(data: dict) -> int:
+    if data.get("invocationNum", 0) != 0:
+        return 0
     p = state_path(_project_dir(data))
+    if not p.exists():
+        return 0
     st = load_state(p)
     pending = st.get("pending") or {}
-    sid = data.get("session_id") or "default"
-    if sid not in pending:
+    cid = data.get("conversationId") or "default"
+    if cid not in pending:
         return 0
-    mtime = pending.pop(sid)["mtime"]
+    mtime = pending.pop(cid)["mtime"]
     st["delivered_mtime"] = max(float(st.get("delivered_mtime", 0)), mtime)
     st["pending"] = pending
     save_state(p, st)
@@ -113,10 +113,6 @@ def on_prompt(data: dict) -> int:
 
 
 def on_start(data: dict) -> int:
-    if "cursor_version" in data:
-        return 0
-    if "source" in data and data.get("source") != "startup":
-        return 0
     project = _project_dir(data)
     if not project:
         return 0
@@ -153,14 +149,16 @@ def on_start(data: dict) -> int:
 
     pending = {k: v for k, v in (st.get("pending") or {}).items()
                if isinstance(v, dict) and now - v.get("at", 0) < PENDING_TTL_S}
-    pending[data.get("session_id") or "default"] = {"mtime": mtime, "at": now}
+    pending[data.get("conversationId") or "default"] = {"mtime": mtime, "at": now}
     st["pending"] = pending
     save_state(p, st)
 
     print(json.dumps({
         "injectSteps": [
             {
-                "ephemeralMessage": context
+                "systemMessage": {
+                    "systemMessage": context
+                }
             }
         ]
     }))
@@ -174,14 +172,12 @@ def main() -> int:
         return 0
     if not isinstance(data, dict):
         return 0
-    flag = os.environ.get("ANTIGRAVITY_HANDOFF", "") or os.environ.get("CLAUDE_HANDOFF", "")
+    flag = os.environ.get("ANTIGRAVITY_HANDOFF", "")
     if flag.strip().lower() in ("off", "0", "false", "no"):
         return 0
-    if os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk"):
-        return 0
-    event = data.get("hook_event_name", "")
-    if event == "UserPromptSubmit":
-        return on_prompt(data)
+    event = data.get("hookEventName") or ""
+    if event == "PreInvocation":
+        return on_pre_invocation(data)
     if event == "SessionStart" or not event:
         return on_start(data)
     return 0

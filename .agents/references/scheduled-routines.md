@@ -1,105 +1,98 @@
 # Scheduled & Background Routines
 
-The loop-first half of the workflow: recurring scholarly chores that should run *on a schedule* and surface only when they find something — not when you remember to run them. These are **Routines** (cron-scheduled remote agents managed by `/schedule`), not committed cron files, so they survive a closed laptop and run on web infrastructure.
+The loop-first half of the workflow: recurring scholarly chores that should run *on a schedule* on your machine and surface only when they find something — not when you remember to run them. In Google Antigravity, persistent recurring tasks run as **Scheduled Automations** (`sidecar.json` background sidecars with `"builtin": "schedule"`, created interactively via `/automation` or `/schedule`), while short waits inside an active conversation use the in-turn `schedule` tool.
 
-> **Use Routines, not `CronCreate`,** for any away-from-keyboard work — Routines run on managed infra and persist; a local cron dies with the REPL. Each routine below is a *prompt + interval*; set them up once with `/schedule`. **One exception:** inbox triage runs as a Desktop scheduled task on your machine, because its digest and referee tracker are gitignored and would not survive a routine's fresh clone.
+> **Local-first by design:** All scheduled automations in this setup run locally on your machine against your local checkout (when your machine is awake and Antigravity is running), so gitignored local state (`.agents/state/`), local R/Stata/Python installations, and DUA-governed local data directories stay on your workstation without being uploaded to a third-party cloud VM.
 
-## Standing routines (and one reminder)
+## Standing routines
 
 | Routine | Interval | What it does | Push when |
 |---|---|---|---|
-| **Reproducibility drift** | nightly | Re-run `/audit-reproducibility` against the passport; diff stale claims | any FAIL (not EXPLAINED) |
-| **Literature delta** | weekly | `/lit-review` sweep on your saved topics; diff against last week | new directly-relevant work |
-| **Memory promotion** | monthly — **a reminder, not a routine** | run `/promote-memory` yourself in a local session: it is user-invoked, and its candidates live in machine-local auto memory a cloud routine cannot see | items graduate to MEMORY.md |
-| **Inbox triage** | daily / weekdays — **a Desktop scheduled task (local), not a cloud routine** | `/triage-inbox` — referee requests, R&R deadlines, co-author asks. Its digest and referee tracker are gitignored and machine-local, so a cloud routine's fresh clone would start with no tracker and discard the digest | action proposed (always human-gated) |
+| **Reproducibility drift** | nightly | Re-run `/audit-reproducibility` against the passport (or run `scripts/nightly-repro-check.sh`); diff stale claims | any FAIL (not EXPLAINED) |
+| **Literature delta** | weekly | `/lit-review` sweep on your saved topics (`--reuse-conversation` so each run compares against last week's thread) | new directly-relevant work |
+| **Feature discovery & upstream scan** | weekly / biweekly (configured during `/onboard`) | `/discover-features --unattended` and `/sync-upstream --check --unattended` in dedicated ongoing threads (`--reuse-conversation`) | new stack-matched skills or upstream template updates |
+| **Memory promotion** | monthly (or manual) | Draft five-critic report into `quality_reports/memory_promotion_<date>.md` via `/promote-memory` without auto-editing `MEMORY.md` | candidate learnings ready for your approval |
+| **Inbox triage** | daily / weekdays | `/triage-inbox` — referee requests, R&R deadlines, co-author asks against your local tracker | action proposed (always human-gated) |
 
-**A scheduled task cannot fire a user-invoked skill.** Skills marked `disable-model-invocation: true` (e.g. `/triage-inbox`, `/promote-memory`) do not run when a scheduled task — a cloud routine or a Desktop task — names them as its prompt. For such a skill, write the prompt as "Read `.agents/skills/<name>/SKILL.md` and follow it" — the task's checkout has the file — or run it yourself.
+**User-only skills in unattended prompts:** Skills marked `disable-model-invocation: true` (such as `/triage-inbox` or `/promote-memory`) do not auto-activate from a bare slash name in an unattended prompt. Write the automation prompt explicitly as *"Read `.agents/skills/<name>/SKILL.md` and follow its unattended protocol"* — or let `/onboard` scaffold the automation for you.
 
-**Push-on-failure, silence-on-success.** A nightly job that emails "all good" every day trains you to ignore it. These notify only on a real finding; a quiet run leaves no trace but a log line.
+**Push-on-failure, silence-on-success.** A nightly job that notifies "all good" every day trains you to ignore it. Scheduled checks notify only on a real finding; a quiet run leaves only its transcript/log entry.
 
 ## Event-driven, not just scheduled
 
-The nightly reproducibility job is the *backstop*. The *immediate* signal is the [`claim-reconcile`](../hooks/claim-reconcile.py) PostToolUse hook: the moment an analysis script or `output/` artifact changes, it flags the manuscript claims that depend on it as potentially stale and points you at `/audit-reproducibility` — so you catch drift during analysis, not the next morning. For *external* regenerations (you ran `Rscript` outside Claude), the harness `FileChanged` hook event can drive the same check; wire it in `.agents/settings.json` if your workflow regenerates outputs outside the tool layer.
+The nightly reproducibility job is the *backstop*. The *immediate* signal is the [`claim-reconcile`](../hooks/claim-reconcile.py) lifecycle hook (`PostToolUse` + `PreInvocation`): the moment an analysis script or `output/` artifact is edited via Antigravity file tools, it queues a stale-claim notice and injects a `systemMessage` reminder before the next model call pointing you at `/audit-reproducibility` — so you catch drift during analysis, not the next morning.
 
 ## Setting one up
 
-`/schedule` takes a **natural-language description**, not flags:
+Use Antigravity's built-in `/automation` (or `/schedule`) workflow. Under the hood, Antigravity writes `<configDir>/sidecars/<sidecar-id>/sidecar.json` (typically under `~/.gemini/config/sidecars/`) with `"builtin": "schedule"`, a timezone-prefixed 5-field cron expression (`CRON_TZ=<IANA_zone> <cron>`), and `agentapi new-conversation`:
 
-```text
-/schedule nightly at 6am: run /audit-reproducibility against the current passport.
-If any claim FAILs (not EXPLAINED), summarize which tables are affected and notify me;
-otherwise exit quietly.
+```json
+{
+  "builtin": "schedule",
+  "args": [
+    "CRON_TZ=America/New_York 0 6 * * *",
+    "agentapi",
+    "new-conversation",
+    "--",
+    "Read .agents/skills/audit-reproducibility/SKILL.md and check all claims in quality_reports/passports/ against current outputs. If any claim FAILs (not EXPLAINED), summarize affected tables; otherwise finish quietly."
+  ],
+  "restart_policy": "always",
+  "display_name": "Nightly Reproducibility Audit",
+  "description": "Every day at 6:00 AM (America/New_York), audits manuscript numeric claims against regenerated outputs.",
+  "agent_permissions": {
+    "access_grants": [
+      "read_file(/absolute/path/to/project)"
+    ]
+  }
+}
 ```
 
-A precise cron expression (e.g. `0 6 * * *`) is applied via `/schedule update` *after* the routine exists; manage with `/schedule list` / `update` / `remove`. Two scheduling constraints to design around: the **minimum interval is 1 hour**, and accounts carry a **daily run cap** — so batch checks into one routine rather than many small ones. Routines operate on **committed repos**: anything uncommitted or private-by-design (e.g. a local research vault) is invisible to them.
-
-`scripts/nightly-repro-check.sh` is the **local** runner for the nightly reproducibility check — required, not a preference, whenever the data is local or uncommitted (a cloud routine gets a fresh clone and cannot reach your data directory; see the mechanism table below). Schedule it via Desktop scheduled tasks or a machine cron. `/schedule` (cloud) fits only fully committed repos.
+Key operational rules from Antigravity's automation runtime:
+- **Every new automation starts DISABLED:** After creating an automation, you must explicitly review its permissions and click **Enable** on the automation card or in the **Scheduled Tasks / Automations** panel (`sidecar://dashboard`).
+- **Fresh conversation vs. ongoing thread:** By default each cron trigger starts a fresh conversation. Pass `"--reuse-conversation"` immediately after the cron string in `args` when runs should accumulate in one thread (e.g., weekly literature delta or feature discovery digests).
+- **Zero-token local option:** `scripts/nightly-repro-check.sh` runs the reproducibility check purely as a local shell/R/Stata job via macOS `launchd` or Unix `cron` without spending model tokens on clean nights.
 
 ## Guardrails for unattended runs
 
-- **Never point an unattended loop at a submission portal, shared/restricted data, or a co-author's inbox without a human gate.** Routines *propose*; a human *sends*. (`/triage-inbox` never auto-sends; the [`git-guardrails`](../hooks/git-guardrails.py) hook still blocks destructive git even in a routine.)
-- **Say what "done" means, and which stops you want.** In an unattended run a frontier model sometimes ends a turn with a progress report instead of the next step (e.g., prior-generation Gemini 3.7 Flash / Opus prompting guides, "Unattended agentic runs"). Put the completion condition in the routine prompt and name the only acceptable stops — e.g. "continue until every claim is re-checked; stop early only if a step is blocked, and say what blocks it" — while keeping human gates for anything risky or irreversible. <!-- model-allow -->
-- **Bound the cost.** A nightly full-manuscript re-audit is fine; a nightly 7× `/seven-pass-review` is not — cost-pilot first.
-- **Connectors are INCLUDED by default — least-privilege them.** Cloud Routines run with **all of your claude.ai connectors attached, write access included, and no approval prompts**. An unattended routine that only needs to read your repo should have Gmail/Calendar/Slack *removed from that routine's connector list* before it ever fires — the risk is not a missing connector but a fully-armed one acting without you. (Locally-authenticated MCP servers in your *terminal* sessions are a separate thing and may still be absent in other headless contexts — degrade gracefully either way.)
+- **Never point an unattended loop at a submission portal, restricted microdata export, or a co-author's inbox without a human gate.** Automations *propose*; a human *sends*. (`/triage-inbox` never auto-sends; [`git-guardrails.py`](../hooks/git-guardrails.py) blocks destructive git and direct `main` commits/pushes, and [`secret-file-guard.py`](../hooks/secret-file-guard.py) blocks reading `.env*`, `.pgpass`, and private keys.)
+- **Say what "done" means, and which stops you want.** In an unattended run a model can stop early with a status summary instead of completing the check. State the completion condition and acceptable stops explicitly in the prompt — e.g. *"continue until every passport claim is checked; stop early only if a required input file is missing, and report which file blocks it"* — while keeping human gates for anything irreversible.
+- **Bound the cost.** A nightly passport reconciliation or weekly lit-delta is cheap; a nightly 7-agent `/seven-pass-review` is not — test a single run first and check `/usage`.
+- **Least-privilege `agent_permissions.access_grants`.** Scope each automation's `access_grants` in `sidecar.json` strictly to the specific `read_file(...)`, `write_file(...)`, `command(<binary subcommand>)`, or `mcp(<server>/<tool>)` permissions it actually needs — never grant broad wildcards (`command(*)`, `read_file(*)`, `mcp(*)`), and never attach write-capable email/calendar MCP tools to a repo-only check.
 
-## Choosing a scheduling mechanism (verified 2026-08-21)
+## Choosing a scheduling mechanism
 
-Antigravity offers **three** ways to schedule work. The distinction that matters for research
-is **local file access** — a cloud routine runs against a *fresh clone* and cannot see local
-or restricted data.
+Antigravity and your local OS offer **three** complementary ways to schedule recurring or delayed work locally:
 
-| | Cloud routines | Desktop scheduled tasks | `/loop` |
+| | Scheduled Automations (`/automation`) | In-session `schedule` tool | OS `cron` / `launchd` (`nightly-repro-check.sh`) |
 |---|---|---|---|
-| Runs on | Anthropic-managed cloud | your machine | your machine |
-| Requires machine on | No | **Yes** | Yes |
-| Requires open session | No | **No** | **Yes** |
-| Persistent across restarts | Yes | Yes | restored on `--resume` if unexpired |
-| **Access to local files** | **No (fresh clone)** | **Yes** | Yes |
-| Permission prompts | none (autonomous) | configurable per task | inherits from session |
-| Minimum interval | **1 hour** | 1 minute | 1 minute |
+| Runs on | your machine (Antigravity sidecar) | your machine (active conversation) | your machine (OS scheduler) |
+| Requires machine awake | **Yes** | **Yes** | **Yes** |
+| Requires open chat session | **No** | **Yes** | **No** |
+| Persistent across app restarts | **Yes** (`restart_policy: "always"`) | No (session-scoped unless `IsDaemon: true`) | **Yes** |
+| Model tokens on clean runs | 1 turn per run | 1 turn per trigger | **Zero** (pure shell/R/Stata) |
+| Permission scoping | per-automation `access_grants` + explicit user **Enable** | inherits active session permissions & hooks | standard OS user permissions |
 
 ### What this means for research workflows
 
-- **Nightly reproducibility check on local data** → **Desktop scheduled tasks**. A cloud
-  routine gets a fresh clone and cannot reach your data directory. This is the correct home
-  for `scripts/nightly-repro-check.sh`.
-- **Restricted-use microdata** → **Desktop only**, never cloud. A cloud routine would need the
-  data in the repo, which the confidential-data rule forbids.
-- **Watching a PR, a CI run, or a long build** → cloud routines (no machine required) or
-  `/loop` if you are already in the session.
-- **Polling inside an active session** → `/loop`. It dies with the session; that is fine for
-  polling and wrong for anything that must survive a restart.
-
-> Session-scoped scheduling remains session-scoped: *"Tasks are session-scoped: they live in
-> the current conversation and stop when you start a new one."* Re-verified 2026-08-21 — the
-> long-standing guidance to use durable scheduling for anything that must outlive a session
-> still holds.
-
-### Least privilege still applies
-
-Cloud routines include **all connectors with write access by default**. Grant per task, not
-per account.
+- **Nightly reproducibility check on local data** → **OS `cron`/`launchd` (`scripts/nightly-repro-check.sh`)** for zero-token checks, or a **Scheduled Automation** when you want an agent summary of drift.
+- **Restricted-use microdata** → Keep strict `read_file(...)` deny grants active in your project permission settings (`confidential-data.md`) so scheduled or interactive agents can execute approved aggregation scripts (if permitted by your DUA) without ever reading raw microdata into model context.
+- **Weekly literature delta, monthly `/promote-memory` council, or `/discover-features` digest** → **Scheduled Automations** (with `--reuse-conversation` for ongoing digest threads).
+- **Waiting on a background simulation, build, or long calculation inside an active turn** → **In-session `schedule` tool** (`DurationSeconds` timer) or background `run_command` task wakeup (never `sleep` in the shell).
 
 ## Push on failure, silence on success
 
-**A nightly job that reports "all good" every day trains you to ignore it.** By the time it
-reports something real, it has been noise for a month and you skim past it.
+**A nightly job that reports "all good" every day trains you to ignore it.** By the time it reports something real, it has been noise for a month and you skim past it.
 
 Scheduled checks notify **only when a human is needed**:
 
-- **Failure** → push a notification with the failing gate, the artifact path, and the command
-  to reproduce.
-- **Success** → write the log, say nothing.
-- **Did not run** → this is a **failure**, not silence. A check that could not run is not a
-  passing check, and a scheduler that dies quietly is indistinguishable from one reporting
-  clean. Alert on a missing heartbeat as loudly as on a red gate.
-
-The same principle as monitor filters covering every terminal state: a filter matching only the
-success line is silent through a crash, and **silence looks identical to "still running."**
+- **Failure** → surface a notification or summary with the failing gate, the artifact path, and the exact command to reproduce.
+- **Success** → record the run in the log/transcript, say nothing.
+- **Did not run** → this is a **failure**, not silence. A check that could not run is not a passing check, and a scheduler that fails quietly is indistinguishable from one reporting clean. Alert on a missing input or crashed runner as loudly as on a red gate.
 
 ## Cross-references
 
-- `/schedule` — create/list/run routines.
-- [`.agents/hooks/claim-reconcile.py`](../hooks/claim-reconcile.py) — the event-driven reconciliation hook.
-- [`.agents/rules/replication-protocol.md`](../rules/replication-protocol.md) — what the reproducibility routine checks.
-- [`.agents/rules/confidential-data.md`](../rules/confidential-data.md) — why unattended runs stay human-gated near restricted data.
+- Built-in `/automation` skill — interactive 6-step wizard for creating and verifying scheduled sidecars.
+- [`.agents/hooks/claim-reconcile.py`](../hooks/claim-reconcile.py) — the event-driven numeric-claim reconciliation hook.
+- [`.agents/hooks/secret-file-guard.py`](../hooks/secret-file-guard.py) — blocks built-in file tools from reading `.env*` and local credential files.
+- [`.agents/rules/replication-protocol.md`](../rules/replication-protocol.md) — what the reproducibility check verifies.
+- [`.agents/rules/confidential-data.md`](../rules/confidential-data.md) — keeping restricted microdata out of model context and transcripts.

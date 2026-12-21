@@ -493,13 +493,12 @@ def main() -> int:
     if not isinstance(data, dict):
         return 0
 
-    tool_call = data.get("toolCall", {}) or {}
-    tool = tool_call.get("name") or data.get("tool_name", "")
-    if tool not in ("run_command", "Bash"):
+    tool_call = data.get("toolCall")
+    if not isinstance(tool_call, dict) or tool_call.get("name") != "run_command":
         return 0
 
-    ti = tool_call.get("args") or data.get("tool_input") or {}
-    command = (ti.get("CommandLine") or ti.get("command") or "").replace("\r", "")
+    ti = tool_call.get("args") if isinstance(tool_call.get("args"), dict) else {}
+    command = (ti.get("CommandLine") or "").replace("\r", "")
     if "gh" not in command.lower():
         return 0
     try:

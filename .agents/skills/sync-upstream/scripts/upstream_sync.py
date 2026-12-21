@@ -51,7 +51,7 @@ ALWAYS_PROTECT_SETUP = {
     ".agents/WORKFLOW_QUICK_REF.md",
     "Preambles/header.tex",
     "Quarto/theme-template.scss",
-    ".agents/settings.json",
+    ".agents/hooks.json",
     ".vscode/settings.json",
 }
 
@@ -84,8 +84,6 @@ DEMO_FILES = {
 
 ROOT_OF_TRUST_EXACT = {
     ".agents/hooks.json",
-    ".agents/settings.json",
-    ".agents/settings.local.json",
 }
 ROOT_OF_TRUST_PREFIXES = (
     ".agents/hooks/",
@@ -817,7 +815,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
             reasons.append("Modified in both your fork and upstream (3-way overlap)")
 
         if reasons:
-            rec = "selective-merge" if path in {".agents/hooks.json", ".agents/settings.json"} and path in local_changed_paths else "keep-ours"
+            rec = "selective-merge" if path == ".agents/hooks.json" and path in local_changed_paths else "keep-ours"
             protect_customized.append({
                 "path": path,
                 "change": change_type,

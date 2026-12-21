@@ -103,7 +103,7 @@ After scaffolding, output a concise message:
 
 - It does not start any workstream itself. That is the `project-coordinator` sub-agent's job.
 - It does not invoke any agent. Pure scaffolding.
-- It does not modify global Antigravity settings, only writes a per-project `.agents/settings.json`.
+- It does not modify global Antigravity settings, only writes a per-project `.agents/hooks.json` when hooks are wired.
 
 ## Notes on respecting prior user decisions
 

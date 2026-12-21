@@ -6,7 +6,7 @@ Fires before context compaction to:
 1. Capture current state (active plan, current task, recent decisions)
    so post-compact-restore.py can surface it afterwards.
 2. OPTIONALLY block compaction once when an active plan is still DRAFT,
-   opt-in via ANTIGRAVITY_PRECOMPACT_BLOCK_ON_DRAFT=1 (or CLAUDE_PRECOMPACT_BLOCK_ON_DRAFT=1).
+   opt-in via ANTIGRAVITY_PRECOMPACT_BLOCK_ON_DRAFT=1.
 
 Hook Event: PreCompact
 Returns: exit 0 in all cases; stdout is block JSON or compaction summary instructions.
@@ -36,14 +36,13 @@ def _project_dir(hook_input: dict | None = None) -> str:
     return (
         (workspace_paths[0] if workspace_paths else "")
         or os.environ.get("ANTIGRAVITY_PROJECT_DIR", "")
-        or os.environ.get("CLAUDE_PROJECT_DIR", "")
         or hi.get("cwd", "")
     )
 
 
 def get_session_dir(project_dir: str = "") -> Path:
     """Get the session directory for storing state files."""
-    pd = project_dir or os.environ.get("ANTIGRAVITY_PROJECT_DIR", "") or os.environ.get("CLAUDE_PROJECT_DIR", "")
+    pd = project_dir or os.environ.get("ANTIGRAVITY_PROJECT_DIR", "")
     if not pd:
         d = Path.home() / ".gemini" / "antigravity" / "sessions" / "default"
     else:
@@ -147,10 +146,7 @@ def save_state(state: dict, project_dir: str = "") -> None:
 
 def should_block_draft(plan_info: dict | None, project_dir: str = "") -> tuple[bool, str]:
     """Return (should_block, reason). Opt-in via env var. Blocks at most once per DRAFT plan."""
-    flag = (
-        os.environ.get("ANTIGRAVITY_PRECOMPACT_BLOCK_ON_DRAFT", "")
-        or os.environ.get("CLAUDE_PRECOMPACT_BLOCK_ON_DRAFT", "0")
-    )
+    flag = os.environ.get("ANTIGRAVITY_PRECOMPACT_BLOCK_ON_DRAFT", "0")
     if flag != "1":
         return False, ""
     if not plan_info or plan_info.get("status") != "draft":
