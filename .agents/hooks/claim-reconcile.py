@@ -1,19 +1,25 @@
 #!/usr/bin/env python3
 """
-Numeric-Claim Reconciliation Hook (PostToolUse)
+Numeric-Claim Reconciliation Hook (PostToolUse + PreInvocation)
 
-Fires on write_to_file / replace_file_content / Write / Edit to:
-  - scripts/**/*.{R,do,py,jl}        (analysis code)      — vertical link
-  - output/**                        (regenerated outputs) — vertical link
-    (and scripts/**/_outputs/**)
-  - *.{tex,qmd,md,Rmd,typ,ipynb}     (display artifacts)   — horizontal link
-when a passport (quality_reports/passports/*.yaml) exists. It counts the
-passport claims whose `source_file`/`output_file` mentions the changed
-file and the claims that declare the changed file as one of several displays
-in `location:` / `appears_in:`, then emits Antigravity `injectSteps` JSON.
-Throttled to once per changed file per session.
+1. PostToolUse (on write_file / edit_file / Antigravity IDE file edit tools):
+   Checks edits to:
+     - scripts/**/*.{R,do,py,jl}        (analysis code)      — vertical link
+     - output/**                        (regenerated outputs) — vertical link
+       (and scripts/**/_outputs/**)
+     - *.{tex,qmd,md,Rmd,typ,ipynb}     (display artifacts)   — horizontal link
+   when a passport (quality_reports/passports/*.yaml) exists. Counts the
+   passport claims whose `source_file`/`output_file` mentions the changed
+   file and the claims that declare the changed file as one of several displays
+   in `location:` / `appears_in:`, queues the notice to session state
+   (`claim-reconcile-pending.json`), and outputs nothing (Antigravity's
+   `PostToolUse` schema only permits `overwriteResult`). Throttled to once per
+   changed file per 5 minutes.
 
-PostToolUse output: exit 0 + JSON {"injectSteps": [{"ephemeralMessage": "..."}]} on stdout.
+2. PreInvocation:
+   If `claim-reconcile-pending.json` exists, atomically drains it and emits
+   official Antigravity `PreInvocation` JSON:
+     {"injectSteps": [{"systemMessage": {"systemMessage": "..."}}]}
 """
 
 from __future__ import annotations
@@ -68,37 +74,62 @@ def scan_passport(text: str, changed: str):
     return prov, disp
 
 
+def _resolve_project_dir(data: dict) -> str:
+    workspace_paths = data.get("workspacePaths") or []
+    return (
+        (workspace_paths[0] if workspace_paths else "")
+        or os.environ.get("ANTIGRAVITY_PROJECT_DIR", "")
+        or data.get("cwd", "")
+        or os.getcwd()
+    )
+
+
 def state_dir(project_dir: str = "") -> Path:
-    pd = project_dir or os.environ.get("ANTIGRAVITY_PROJECT_DIR", "") or os.environ.get("CLAUDE_PROJECT_DIR", "")
+    pd = project_dir or os.environ.get("ANTIGRAVITY_PROJECT_DIR", "")
     h = hashlib.md5(pd.encode()).hexdigest()[:8] if pd else "default"
     d = Path.home() / ".gemini" / "antigravity" / "sessions" / h
     d.mkdir(parents=True, exist_ok=True)
     return d
 
 
-def main() -> int:
+def drain_pending(project_dir: str) -> int:
+    pending_path = state_dir(project_dir) / "claim-reconcile-pending.json"
+    if not pending_path.exists():
+        return 0
     try:
-        data = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
-    except (json.JSONDecodeError, EOFError, ValueError):
+        items = json.loads(pending_path.read_text(encoding="utf-8"))
+        pending_path.unlink()
+    except Exception:
         return 0
-    if not isinstance(data, dict):
+    if not isinstance(items, list):
         return 0
+    msgs = [m for m in items if isinstance(m, str) and m.strip()]
+    if not msgs:
+        return 0
+    json.dump({
+        "injectSteps": [
+            {
+                "systemMessage": {
+                    "systemMessage": "\n\n".join(msgs)
+                }
+            }
+        ]
+    }, sys.stdout)
+    return 0
 
-    tool_call = data.get("toolCall", {}) or {}
-    ti = tool_call.get("args") or data.get("tool_input", {}) or {}
-    fp = ti.get("TargetFile") or ti.get("file_path") or ti.get("path", "") or ""
+
+def record_edit(data: dict, project_dir: str) -> int:
+    tool_call = data.get("toolCall")
+    if not isinstance(tool_call, dict):
+        return 0
+    ti = tool_call.get("args") if isinstance(tool_call.get("args"), dict) else {}
+    fp = ti.get("Path") or ti.get("path") or ti.get("TargetFile") or ""
+    if not isinstance(fp, str):
+        return 0
     fp_n = fp.replace("\\", "/")
-    if not fp or not (WATCH.search(fp_n) or DISPLAY.search(fp_n)):
+    if not fp_n or not (WATCH.search(fp_n) or DISPLAY.search(fp_n)):
         return 0
 
-    workspace_paths = data.get("workspacePaths") or []
-    project_dir = (
-        (workspace_paths[0] if workspace_paths else "")
-        or os.environ.get("ANTIGRAVITY_PROJECT_DIR", "")
-        or os.environ.get("CLAUDE_PROJECT_DIR", "")
-        or data.get("cwd", "")
-        or os.getcwd()
-    )
     if not project_dir:
         return 0
     passports = sorted((Path(project_dir) / "quality_reports" / "passports").glob("*.yaml"))
@@ -116,7 +147,8 @@ def main() -> int:
         changed = Path(fp).name
 
     key = _fold(changed)
-    st_path = state_dir(project_dir) / "claim-reconcile-state.json"
+    sdir = state_dir(project_dir)
+    st_path = sdir / "claim-reconcile-state.json"
     try:
         st = json.loads(st_path.read_text(encoding="utf-8"))
     except Exception:
@@ -168,14 +200,39 @@ def main() -> int:
             f"Run /audit-reproducibility for the horizontal check — every declared display of a "
             f"claim must agree at the coarser of the two display precisions."
         )
-    msg = f"⟳ {changed} changed — " + "; ".join(lines) + ". Run /audit-reproducibility."
-    json.dump({
-        "injectSteps": [
-            {
-                "ephemeralMessage": f"{msg}\n\n{' '.join(context)}"
-            }
-        ]
-    }, sys.stdout)
+    full_msg = f"⟳ {changed} changed — " + "; ".join(lines) + ". Run /audit-reproducibility.\n\n" + " ".join(context)
+
+    pending_path = sdir / "claim-reconcile-pending.json"
+    try:
+        existing = json.loads(pending_path.read_text(encoding="utf-8")) if pending_path.exists() else []
+        if not isinstance(existing, list):
+            existing = []
+    except Exception:
+        existing = []
+    existing.append(full_msg)
+    tmp = pending_path.with_suffix(".tmp")
+    try:
+        tmp.write_text(json.dumps(existing, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, pending_path)
+    except OSError:
+        pass
+    return 0
+
+
+def main() -> int:
+    try:
+        data = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
+    except (json.JSONDecodeError, EOFError, ValueError):
+        return 0
+    if not isinstance(data, dict):
+        return 0
+
+    project_dir = _resolve_project_dir(data)
+    event = data.get("hookEventName") or ""
+    if event == "PreInvocation":
+        return drain_pending(project_dir)
+    if isinstance(data.get("toolCall"), dict):
+        return record_edit(data, project_dir)
     return 0
 
 

@@ -9,13 +9,13 @@ and emits a single daily ephemeral reminder when updates are available.
 Silently no-ops on:
   - the canonical upstream repository (`GangPan94/antigravity-academic-suite`)
   - headless SDK runs, Cursor payloads, or non-startup SessionStart events
-  - opt-out via `ANTIGRAVITY_UPSTREAM_CHECK=off` (or `CLAUDE_UPSTREAM_CHECK=off`)
+  - opt-out via `ANTIGRAVITY_UPSTREAM_CHECK=off`
     or `preferences.enabled: false` in `.agents/state/upstream-sync.json`
   - active snooze (`snoozed_until`), dismissed SHA (`dismissed_sha`), or same-day repeat
   - offline / timeout / non-git directories (fail-open, exit 0)
 
 Output contract (Antigravity SessionStart):
-  exit 0 + JSON {"injectSteps": [{"ephemeralMessage": "..."}]} on stdout.
+  exit 0 + JSON {"injectSteps": [{"systemMessage": {"systemMessage": "..."}}]} on stdout.
 """
 
 from __future__ import annotations
@@ -92,10 +92,9 @@ def _resolve_project(data: dict) -> Path | None:
         for wp in workspace_paths:
             if isinstance(wp, str) and wp.strip():
                 candidates.append(wp.strip())
-    for env_key in ("ANTIGRAVITY_PROJECT_DIR", "CLAUDE_PROJECT_DIR"):
-        v = os.environ.get(env_key, "").strip()
-        if v:
-            candidates.append(v)
+    v = os.environ.get("ANTIGRAVITY_PROJECT_DIR", "").strip()
+    if v:
+        candidates.append(v)
     cwd = data.get("cwd", "")
     if isinstance(cwd, str) and cwd.strip():
         candidates.append(cwd.strip())
@@ -283,19 +282,15 @@ def _is_ancestor(project: Path, sha: str, head_sha: str | None, last_sync_sha: s
 
 
 def main() -> int:
-    flag = os.environ.get("ANTIGRAVITY_UPSTREAM_CHECK", "") or os.environ.get("CLAUDE_UPSTREAM_CHECK", "")
+    flag = os.environ.get("ANTIGRAVITY_UPSTREAM_CHECK", "")
     if flag.strip().lower() in ("off", "0", "false", "no"):
-        return 0
-    if os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk"):
         return 0
 
     try:
         data = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
     except (json.JSONDecodeError, EOFError, ValueError):
         return 0
-    if not isinstance(data, dict) or "cursor_version" in data:
-        return 0
-    if "source" in data and data.get("source") != "startup":
+    if not isinstance(data, dict):
         return 0
 
     project = _resolve_project(data)
@@ -396,7 +391,9 @@ def main() -> int:
             {
                 "injectSteps": [
                     {
-                        "ephemeralMessage": "\n".join(lines),
+                        "systemMessage": {
+                            "systemMessage": "\n".join(lines),
+                        }
                     }
                 ]
             }

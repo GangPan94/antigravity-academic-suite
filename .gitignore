@@ -37,7 +37,6 @@ __pycache__/
 Thumbs.db
 
 # Antigravity local files (not shared across machines)
-.agents/settings.local.json
 .agents/state/
 ANTIGRAVITY.local.md
 GEMINI.local.md

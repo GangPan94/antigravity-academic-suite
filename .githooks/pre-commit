@@ -27,12 +27,8 @@ _HOOK_STAGED=0
 while IFS= read -r -d '' _f; do
     _STAGED_ALL+=("$_f")
     case "$_f" in
-        .agents/hooks/*|.claude/hooks/*|.githooks/*|scripts/hook-battery.sh|scripts/file-issue.py|.agents/hooks.json)
+        .agents/hooks/*|.githooks/*|scripts/hook-battery.sh|scripts/file-issue.py|.agents/hooks.json)
             _HOOK_STAGED=1 ;;
-        .agents/settings*.json)
-            case "${_f#.agents/}" in */*) ;; *) _HOOK_STAGED=1 ;; esac ;;
-        .claude/settings*.json)
-            case "${_f#.claude/}" in */*) ;; *) _HOOK_STAGED=1 ;; esac ;;
     esac
 done < <(git diff --cached --name-only -z 2>/dev/null)
 

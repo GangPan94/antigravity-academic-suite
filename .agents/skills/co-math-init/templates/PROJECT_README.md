@@ -21,7 +21,7 @@ Initialized {{DATE}}.
 | `references/` | Downloaded papers and notes, indexed by arxiv id. |
 | `failed-explorations/` | Durable record of approaches that didn't work. |
 | `.co-math/` | System state: workstream registry, reviewer approvals. |
-| `.agents/settings.json` | Per-project Antigravity hooks (constraints). |
+| `.agents/hooks.json` | Per-project Antigravity lifecycle hooks (constraints). |
 
 ## Working with this project
 

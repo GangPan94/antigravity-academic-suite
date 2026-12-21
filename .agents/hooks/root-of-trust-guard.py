@@ -6,14 +6,11 @@ Protects this repository's gate-defining files against silent shell overwrites o
 deletions via `run_command` (redirections, tee, cp/mv/rm, sed -i, git rm/restore/checkout,
 and wrapped `sh/bash -c` destructive commands):
   - .agents/hooks.json
-  - .agents/settings.json, .agents/settings.local.json
   - .agents/hooks/
-  - .claude/settings.json, .claude/settings.local.json
-  - .claude/hooks/
   - .githooks/
 
-Edits via `write_to_file` / `replace_file_content` remain allowed because they
-surface as explicit, reviewable file diffs.
+Edits via `write_file` / `edit_file` remain allowed because they surface as
+explicit, reviewable file diffs.
 
 Decision protocol (Antigravity PreToolUse):
   exit 0 + JSON {"decision": "deny", "reason": "..."} on stdout.
@@ -27,7 +24,7 @@ import re
 import sys
 
 _PROTECTED_TARGET = (
-    r"(?:\.(?:agents|claude)/(?:hooks\.json|settings(?:\.local)?\.json|hooks(?:/|\b))|\.githooks(?:/|\b))"
+    r"(?:\.agents/(?:hooks\.json|hooks(?:/|\b))|\.githooks(?:/|\b))"
 )
 
 PROTECTED_PATHS_RE = re.compile(r"(?:^|[\s'\"=/])" + _PROTECTED_TARGET)
@@ -43,7 +40,8 @@ SHELL_WRITE_RE = re.compile(
 )
 
 WRAPPED_GIT_DENY_RE = re.compile(
-    r"\b(?:sh|bash|zsh|dash|ksh|env\s+-S)\b[^\n;|&]*?['\"].*?\bgit\s+(?:reset\s+--hard|clean\s+-[a-z]*f|push\s+(?:--force(?!-with-lease)|-f\b)|add\s+(?:-A|--all|\.(?:\s|['\"]|$)))"
+    r"\b(?:sh|bash|zsh|dash|ksh|env\s+-S)\b[^\n;|&]*?['\"].*?\bgit\s+"
+    r"(?:reset\s+--hard|clean\s+-[a-z]*f|push\s+(?:--force(?!-with-lease)|-f\b|\S+\s+(?:\+?(?:[^\s:]+:)?(?:main|refs/heads/main))\b)|add\s+(?:-A|--all|\.(?:\s|['\"]|$)))"
 )
 
 _SHELL_C_PAYLOAD_RE = re.compile(
@@ -73,11 +71,7 @@ def _has_shell_write(cmd: str, depth: int = 0) -> bool:
     unquoted = _strip_quotes(norm)
     if PROTECTED_PATHS_RE.search(unquoted) and SHELL_WRITE_RE.search(unquoted):
         return True
-    # Also check unquoted + lightly unescaped command without stripping quotes around path operands
-    # e.g. `rm ".agents/settings.json"` or `tee '.agents/hooks/x.py'` where path itself is quoted.
     if PROTECTED_PATHS_RE.search(norm):
-        # Only allow quoted mention when command is clearly non-writing (echo/printf without pipe/tee/redir)
-        # Check if an actual writer verb or unquoted redirection appears outside quotes.
         no_redir_in_quotes = _SINGLE_OR_DOUBLE_QUOTED.sub("QUOTED_ARG", norm)
         if re.search(r"(?:>>?|&>>?|>&|>\|)\s*[^\s;|&]*?" + _PROTECTED_TARGET, no_redir_in_quotes):
             return True
@@ -109,10 +103,7 @@ def _has_shell_write(cmd: str, depth: int = 0) -> bool:
 
 
 def deny(reason: str) -> None:
-    json.dump({
-        "decision": "deny",
-        "reason": reason,
-    }, sys.stdout)
+    json.dump({"decision": "deny", "reason": reason}, sys.stdout)
 
 
 def main() -> int:
@@ -125,13 +116,12 @@ def main() -> int:
     if not isinstance(data, dict):
         return 0
 
-    tool_call = data.get("toolCall", {}) or {}
-    tool = tool_call.get("name") or data.get("tool_name", "")
-    if tool not in ("run_command", "Bash"):
+    tool_call = data.get("toolCall")
+    if not isinstance(tool_call, dict) or tool_call.get("name") != "run_command":
         return 0
 
-    ti = tool_call.get("args") or data.get("tool_input") or {}
-    cmd = (ti.get("CommandLine") or ti.get("command") or "").replace("\r", "")
+    ti = tool_call.get("args") if isinstance(tool_call.get("args"), dict) else {}
+    cmd = (ti.get("CommandLine") or "").replace("\r", "")
     if not cmd:
         return 0
 
@@ -145,9 +135,8 @@ def main() -> int:
     if _has_shell_write(cmd):
         deny(
             "Blocked by root-of-trust-guard: shell write or deletion targeting gate-defining files "
-            "(.agents/hooks.json, .agents/settings*.json, .agents/hooks/, .claude/settings*.json, "
-            ".claude/hooks/, .githooks/). "
-            "Use write_to_file or replace_file_content instead so the change is reviewable, "
+            "(.agents/hooks.json, .agents/hooks/, .githooks/). "
+            "Use write_file or edit_file instead so the change is reviewable, "
             "or set ALLOW_ROOT_OF_TRUST_WRITE=1 to override."
         )
     return 0

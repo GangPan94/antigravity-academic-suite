@@ -9,21 +9,24 @@ or an IDE extension), Claude Code, and any other agent that reads `AGENTS.md` or
 
 ## What Antigravity enforces that you must do by hand
 
-Antigravity enforces safety and hygiene through `.agents/hooks.json`, `.agents/settings.json`, and
-the guard scripts in `.agents/hooks/`. If your client does not run `.agents/hooks/` or
-`.claude/hooks/agents-hook-adapter.py`, follow these rules yourself:
+Antigravity enforces safety and hygiene through `.agents/hooks.json` and the guard scripts in
+`.agents/hooks/`. If your client does not run `.agents/hooks/`, follow these rules yourself:
 
-1. **No destructive git.** Never run `git reset --hard`, `git clean`, `git push --force`,
-   `git add -A` / `git add .`, or `git checkout -- .` / `git restore .`; stage files by name.
-   Never discard uncommitted work. Do not merge, rebase or pull while tracked files have
-   uncommitted changes: commit first, or stash under a label that says what it is.
-2. **Leave the gate files alone.** Do not change `.agents/hooks.json`, `.agents/settings*.json`,
-   `.agents/hooks/`, or `.githooks/` unless the user asks. If they ask, make the change an
-   ordinary diff and say so in the pull request.
-3. **Issues go through the duplicate check.** Never run `gh issue create` or post to the issues
+1. **No destructive git or direct `main` commits/pushes.** Never run `git reset --hard`,
+   `git clean`, `git push --force`, `git add -A` / `git add .`, or `git checkout -- .` /
+   `git restore .`, and never commit on `main` or push directly to `main`; work on a feature branch
+   and stage files by name. Never discard uncommitted work. Do not merge, rebase or pull while
+   tracked files have uncommitted changes: commit first, or stash under a label that says what it
+   is.
+2. **Keep plaintext secrets out of model context.** Never read, write, or edit `.env` / `.env.*`
+   (except `.env.example` / `.env.template`), `.pgpass`, `.netrc`, or SSH/PEM private keys.
+3. **Leave the gate files alone.** Do not change `.agents/hooks.json`, `.agents/hooks/`, or
+   `.githooks/` unless the user asks. If they ask, make the change an ordinary diff and say so in
+   the pull request.
+4. **Issues go through the duplicate check.** Never run `gh issue create` or post to the issues
    API directly. Use `python3 scripts/file-issue.py --title "..." --body-file <file>`. It
    searches open and closed issues first, and pins the repository to your `origin`.
-4. **Pull requests go to your own repository.** Read `git remote get-url origin` and pass it to
+5. **Pull requests go to your own repository.** Read `git remote get-url origin` and pass it to
    `gh pr create --repo HOST/OWNER/NAME`. In a fork, a bare `gh pr create` targets the parent
    repository. The template itself, `github.com/GangPan94/antigravity-academic-suite`, accepts pull requests
    from its collaborators only.

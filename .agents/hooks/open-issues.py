@@ -6,10 +6,10 @@ When the project keeps its to-do list in GitHub issues (see the /issues skill),
 a new session is more useful if it starts knowing what is open. This lists the
 open issues' numbers, titles and labels at startup.
 
-Off by default. Turn it on with ANTIGRAVITY_ISSUES_AT_START=1 (or CLAUDE_ISSUES_AT_START=1).
+Off by default. Turn it on with ANTIGRAVITY_ISSUES_AT_START=1.
 
 Output contract (Antigravity SessionStart / PreInvocation):
-  exit 0 + JSON {"injectSteps": [{"ephemeralMessage": "..."}]} on stdout.
+  exit 0 + JSON {"injectSteps": [{"systemMessage": {"systemMessage": "..."}}]} on stdout.
 """
 
 from __future__ import annotations
@@ -41,18 +41,14 @@ def clean(text: str, limit: int) -> str:
 
 
 def main() -> int:
-    flag = os.environ.get("ANTIGRAVITY_ISSUES_AT_START", "") or os.environ.get("CLAUDE_ISSUES_AT_START", "")
+    flag = os.environ.get("ANTIGRAVITY_ISSUES_AT_START", "")
     if flag.strip().lower() not in ("1", "on", "true", "yes"):
-        return 0
-    if os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk"):
         return 0
     try:
         data = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
     except (json.JSONDecodeError, EOFError, ValueError):
         return 0
-    if not isinstance(data, dict) or "cursor_version" in data:
-        return 0
-    if "source" in data and data.get("source") != "startup":
+    if not isinstance(data, dict):
         return 0
     if not shutil.which("gh"):
         return 0
@@ -61,7 +57,6 @@ def main() -> int:
     project = (
         (workspace_paths[0] if workspace_paths else "")
         or os.environ.get("ANTIGRAVITY_PROJECT_DIR", "")
-        or os.environ.get("CLAUDE_PROJECT_DIR", "")
         or data.get("cwd", "")
         or None
     )
@@ -111,7 +106,9 @@ def main() -> int:
     print(json.dumps({
         "injectSteps": [
             {
-                "ephemeralMessage": context
+                "systemMessage": {
+                    "systemMessage": context
+                }
             }
         ]
     }))

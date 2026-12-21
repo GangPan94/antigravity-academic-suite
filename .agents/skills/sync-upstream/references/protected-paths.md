@@ -21,7 +21,7 @@ These files hold project identity, field-specific rules, custom palettes, biblio
 | `.agents/WORKFLOW_QUICK_REF.md` | Personal non-negotiables and quick reference | `keep-ours` |
 | `Preambles/header.tex` | Custom Beamer preamble & color palette (two-surface contract) | `keep-ours` |
 | `Quarto/theme-template.scss` | Custom Quarto SCSS theme & palette (two-surface contract) | `keep-ours` |
-| `.agents/settings.json` | Custom workspace permissions / statusline | `keep-ours` (or `selective-merge`) |
+| `.agents/hooks.json` | Custom workspace lifecycle hooks | `selective-merge` |
 | `.vscode/settings.json` | Local IDE workspace preferences | `keep-ours` |
 | `Slides/`, `Quarto/`, `Figures/`, `docs/`, `explorations/`, `master_supporting_docs/`, `data/`, `output/`, `scripts/R/`, `R/`, `man/`, `vignettes/`, `inst/`, `replication_package/` | User manuscripts, decks, figures, data, and analysis outputs | `keep-ours` |
 | Any path in `preferences.protected_paths` (`.agents/state/upstream-sync.json`) | User-declared custom files (via `upstream_sync.py protect <path>`) | `keep-ours` |
@@ -35,8 +35,8 @@ These files hold project identity, field-specific rules, custom palettes, biblio
 
 - **`README.md` and `templates/skill-template.md`**: Carry skill/agent/rule/hook counts and the `<!-- surface-sync-table: skills -->` inventory table. If you archived or deleted skills via `/manage-skills`, take upstream prose updates selectively or re-run `python3 .agents/skills/manage-skills/scripts/skill_manager.py --sync-only --project .` after merging so counts and tables stay consistent with your active catalog.
 - **Palette contract (`Preambles/header.tex` <-> `Quarto/theme-template.scss`)**: Always verify both files agree with `./scripts/check-palette-sync.sh` after any merge.
-- **Root-of-trust files (`.agents/hooks.json`, `.agents/settings.json`, `.agents/settings.local.json`, `.agents/hooks/*`, `.githooks/*`)**:
-  `root-of-trust-guard.py` blocks shell writes (`git checkout`, `cp`, `rm`, redirections) targeting these paths. Whenever a root-of-trust file needs restoring or selective merging, inspect with `view_file` and apply edits via `write_to_file` or `replace_file_content`.
+- **Root-of-trust files (`.agents/hooks.json`, `.agents/hooks/*`, `.githooks/*`)**:
+  `root-of-trust-guard.py` blocks shell writes (`git checkout`, `cp`, `rm`, redirections) targeting these paths. Whenever a root-of-trust file needs restoring or selective merging, inspect with `read_file` and apply edits via `write_file` or `edit_file`.
 
 ---
 

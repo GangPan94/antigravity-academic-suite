@@ -82,7 +82,7 @@ Add specific files (never use `git add -A`):
 git add <file1> <file2> ...
 ```
 
-Do NOT stage `.agents/settings.local.json` or any files containing secrets.
+Do NOT stage `.env*` files, local state files, or any files containing secrets.
 
 ### Step 4: Commit with a descriptive message
 

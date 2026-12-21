@@ -48,6 +48,7 @@ REPO = Path(__file__).resolve().parent.parent
 # ---- Known tool names the harness exposes ------------------------------------
 
 TOOLS = {
+    "read_file", "write_file", "edit_file",
     "view_file", "write_to_file", "replace_file_content", "multi_replace_file_content",
     "run_command", "list_dir", "grep_search", "find_by_name", "read_url_content",
     "read_browser_page", "search_web", "invoke_subagent", "define_subagent",

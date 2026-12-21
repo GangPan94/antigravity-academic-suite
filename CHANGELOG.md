@@ -6,6 +6,19 @@ If you have forked this template, see **Upgrading Your Fork** below for pulling 
 
 ---
 
+## [Unreleased]
+
+### Added & Changed (2026-12-20) — Antigravity-native local harness hardening
+
+- **Default secret-file `PreToolUse` guard (`.agents/hooks/secret-file-guard.py`)** — Blocks built-in file tools (`read_file`, `write_file`, `edit_file`, and IDE file step names) from reading or modifying `.env` / `.env.*` (allowing `.env.example` / `.env.sample` / `.env.template`), `.pgpass`, `.netrc`, `.npmrc`, `.pypirc`, `.aws/credentials`, `.config/gh/hosts.yml`, and SSH/PEM private keys out of the box so plaintext secrets never enter model context or transcripts during unattended runs.
+- **Official Antigravity hook schemas & file-tool matchers** — Aligned `.agents/hooks.json` and `.agents/hooks/*.py` strictly with Antigravity's official hook contract (`toolCall` with `write_file`/`edit_file` `Path`/`Content`/`Replacement`/`Edits`, `systemMessage` instead of deprecated `ephemeralMessage`, `conversationId`, `continuationActive`), moved `claim-reconcile.py` delivery to a `PostToolUse` queue → `PreInvocation` `systemMessage` drain (respecting `PostToolUse`'s `overwriteResult`-only schema), wired `session-handoff.py` delivery acknowledgment to `PreInvocation` (`invocationNum == 0`), and dropped leftover Claude Code hook schemas from hooks, `scripts/hook-battery.sh`, and `tests/portability/test_hooks.py`.
+- **`main`-branch commit & push protection** — Extended `.agents/hooks/git-guardrails.py` (and wrapped-shell detection in `root-of-trust-guard.py`) to deny direct `git commit` while on `main` and `git push` targeting `main`, and added GitHub `main` branch-protection guidance to `/onboard` and `README.md`.
+- **Native Auto mode & local-first automations cleanup** — Removed the inert `.agents/settings.json` file, updated `README.md`, `TROUBLESHOOTING.md`, and `/permission-check` around Antigravity's default **Auto** preset and `~/.gemini/config/` `permissionGrants` (`read_file(...)` / `write_file(...)` / `edit_file(...)`), and rewrote `.agents/references/scheduled-routines.md` and `.agents/rules/confidential-data.md` around Antigravity's local `/automation` sidecars, in-session `schedule` tool, and `<appDataDir>/brain/<conversation-id>/` session storage.
+
+**Inventory at release: 141 skills, 24 agents, 38 rules, 19 hooks, 11 gates** (166 cases, seconds to run).
+
+---
+
 ## [1.2.0] — 2026-12-18
 
 ### Added

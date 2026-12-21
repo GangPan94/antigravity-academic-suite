@@ -105,14 +105,13 @@ def main() -> int:
     if not isinstance(hook_input, dict):
         hook_input = {}
 
-    if hook_input.get("stop_hook_active", False):
+    if hook_input.get("continuationActive", False):
         return 0
 
     workspace_paths = hook_input.get("workspacePaths") or []
     project_dir = (
         (workspace_paths[0] if workspace_paths else "")
         or os.environ.get("ANTIGRAVITY_PROJECT_DIR", "")
-        or os.environ.get("CLAUDE_PROJECT_DIR", "")
         or hook_input.get("cwd", "")
         or os.getcwd()
     )
@@ -170,10 +169,7 @@ def main() -> int:
 
     sys.stderr.write(f"[session-log] appended {len(changed)} change(s) to {log_file.name}\n")
 
-    compile_gate = (
-        os.environ.get("ANTIGRAVITY_COMPILE_GATE", "")
-        or os.environ.get("CLAUDE_COMPILE_GATE", "")
-    )
+    compile_gate = os.environ.get("ANTIGRAVITY_COMPILE_GATE", "")
     if flagged and compile_gate == "block":
         reason = ("Uncompiled artifacts before stop: " + "; ".join(flagged) +
                   ". Run /compile-latex or /deploy, or set ANTIGRAVITY_COMPILE_GATE= to disable this gate.")

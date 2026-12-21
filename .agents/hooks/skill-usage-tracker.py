@@ -235,7 +235,7 @@ def main() -> int:
     )
 
     conv_id = str(payload.get("conversationId") or "")
-    transcript_path = str(payload.get("transcriptPath") or payload.get("transcript_path") or "")
+    transcript_path = str(payload.get("transcriptPath") or "")
     session_dir = _session_dir(str(root))
     delta = _read_transcript_delta(transcript_path, conv_id, session_dir)
 

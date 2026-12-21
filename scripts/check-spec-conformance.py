@@ -10,9 +10,9 @@ import re, os, sys, glob
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SPEC_FIELDS = {"name","description","license","compatibility","metadata","allowed-tools"}
-# Fields Claude Code documents beyond the portable spec (verified 2026-08-21).
-CC_ONLY = {"when_to_use","argument-hint","arguments","disable-model-invocation","user-invocable",
-           "disallowed-tools","model","effort","context","agent","background","hooks","paths","shell"}
+# Extended harness frontmatter fields beyond the portable Agent Skills spec.
+HARNESS_EXT = {"when_to_use","argument-hint","arguments","disable-model-invocation","user-invocable",
+               "disallowed-tools","model","effort","context","agent","background","hooks","paths","shell"}
 NAME_RE = re.compile(r'[a-z0-9]+(-[a-z0-9]+)*')
 
 def main():
@@ -44,14 +44,13 @@ def main():
         n = body.count("\n")
         if n > 500:                        warns.append(f"{rel}: body {n} lines > 500 (spec guidance: split into references/)")
         keys = set(re.findall(r'^([a-zA-Z_-]+):', fm, re.M))
-        unknown = keys - SPEC_FIELDS - CC_ONLY
+        unknown = keys - SPEC_FIELDS - HARNESS_EXT
         if unknown:
-            errs.append(f"{rel}: field(s) {sorted(unknown)} read by neither the spec nor Claude Code "
+            errs.append(f"{rel}: field(s) {sorted(unknown)} read by neither the Agent Skills spec nor Antigravity "
                         f"— move under 'metadata:'")
-        nonportable = keys & CC_ONLY
+        nonportable = keys & HARNESS_EXT
         if nonportable:
-            warns.append(f"{rel}: {sorted(nonportable)} are Claude Code-only "
-                         f"(blocks claude.ai upload / Skills API / Cowork / Routines)")
+            warns.append(f"{rel}: {sorted(nonportable)} are extended harness fields beyond the base Agent Skills spec")
     print(f"check-spec-conformance: {len(skills)} skills audited")
     if errs:
         print(f"\n{len(errs)} SPEC VIOLATION(S):")

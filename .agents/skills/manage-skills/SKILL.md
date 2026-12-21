@@ -17,7 +17,7 @@ Keep Antigravity's active skill catalog focused on your actual project without b
 
 ## What this skill does NOT do
 
-- Does **not** modify `.agents/hooks/`, `.agents/settings.json`, or historical entries in `CHANGELOG.md`.
+- Does **not** modify `.agents/hooks/`, `.agents/hooks.json`, or historical entries in `CHANGELOG.md`.
 - Does **not** archive or delete `manage-skills` itself (protected).
 - Does **not** run destructive mutations without first previewing with `--dry-run` and getting user confirmation.
 

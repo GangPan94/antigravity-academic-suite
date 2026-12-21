@@ -13,8 +13,8 @@ Both directions fail here:
   2. a ledger row naming a checker that is no longer on disk — a qualification for
      a ghost, which reads as coverage the repo does not have.
 
-Plus wiring: a mistyped path in `.agents/settings.json` costs you the GUARDING,
-and no other gate in the suite notices — nothing else reads the settings file
+Plus wiring: a mistyped path in `.agents/hooks.json` costs you the GUARDING,
+and no other gate in the suite notices — nothing else reads the hooks file
 against the disk, so a hook can be wired to nothing while every check stays green.
 That is the failure this checker exists to catch. The symptom is not silence, and
 it is not legible either: `python3 <missing-path>` exits 2, which a PreToolUse hook
@@ -23,7 +23,7 @@ error nobody reads as a config error; a bare path exits 127 (126 if present but 
 executable), a non-blocking error that scrolls past while the guard stops guarding.
 
 Registered checks are derived LIVE from three sources of truth — the `run` lines in
-`scripts/backtest.sh`, the hook commands in `.agents/settings.json`, and the
+`scripts/backtest.sh`, the hook commands in `.agents/hooks.json`, and the
 `.githooks/pre-commit` entry point. Never a hardcoded list: a list here would drift
 exactly the way the ledger does, and this checker would be the last to notice.
 
@@ -71,7 +71,6 @@ def read(rel):
 def expand(tok):
     """Resolve the path variables the harness and the gate runner inject."""
     tok = tok.replace("${ANTIGRAVITY_PROJECT_DIR}", ROOT).replace("$ANTIGRAVITY_PROJECT_DIR", ROOT)
-    tok = tok.replace("${CLAUDE_PROJECT_DIR}", ROOT).replace("$CLAUDE_PROJECT_DIR", ROOT)
     return tok.replace("${DIR}", SCRIPTS).replace("$DIR", SCRIPTS)
 
 

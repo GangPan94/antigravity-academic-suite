@@ -34,12 +34,12 @@ Verify with `antigravity mcp list` — `stata-mcp` should appear with status `co
 
 ### Gemini keeps asking permission for every tool
 
-Default permission mode prompts on every `run_command`, `edit_file`, `create_file`. Two fixes:
+Out of the box, Antigravity's **Auto** permission preset (paired with the built-in terminal sandbox) handles routine workspace reads, edits, and sandboxed commands automatically while still prompting for network access, `.git/` mutations, or out-of-workspace paths:
 
-- **Auto-accept edits** — keybinding in Antigravity; see guide's [permission modes section](https://gangpan94.github.io/antigravity-guide/chapters/05-building-blocks.html#settings---permissions-and-hooks).
-- **Bypass mode** — `antigravity --permission-mode acceptEdits` (auto-approves edits but still prompts for sensitive ops) or `antigravity --permission-mode bypassPermissions` (skips prompts entirely — use only on trusted repos).
+- **In the Antigravity App:** Open **Settings > Permissions** (or **Settings > Projects > [Your Project]**) and select the **Auto** preset (recommended default).
+- **In the Antigravity CLI (`agy`):** Run `/permissions` to inspect or add `allow` / `deny` grants, or `/config` to check `toolPermission` and `enableTerminalSandbox` in `~/.gemini/antigravity-cli/settings.json`.
 
-The template's `.agents/settings.json` pre-approves common read/edit/search tools, so most routine work is unattended.
+Meanwhile, this repository's committed `.agents/hooks.json` guards (`git-guardrails`, `secret-file-guard`, `dirty-tree-guard`, `root-of-trust-guard`, `issue-guard`, `pr-merge-guard`) block destructive actions deterministically even during unattended Auto runs.
 
 ## Models and API
 
@@ -48,7 +48,7 @@ The template's `.agents/settings.json` pre-approves common read/edit/search tool
 If you want to configure the model used by Antigravity or individual agents:
 
 - **Check `ANTIGRAVITY_MODEL` env:** `echo $ANTIGRAVITY_MODEL` — you can set this in your environment to override the default model (e.g., `Orchestrator (Carbon)` / `gemini-4-carbon`, `Gemini Neon (High)` / `gemini-4-neon-high`, or `Gemini Helium (Medium)` / `gemini-helium`).
-- **Check `.agents/settings.json` and `.agents/settings.local.json`** for any `model:` override at the project layer.
+- **Check App / CLI settings:** verify your active model in the Antigravity model selector or `~/.gemini/antigravity-cli/settings.json`.
 - **Check agent frontmatter:** `grep -rn "model:" .agents/agents/` — agents can pin specific tier tokens (`pro`, `flash`, or `inherit`) plus `effort:` (`high` or `medium`; never below `medium` for Helium).
 - **Check CI:** any GitHub Actions or other CI that calls `antigravity -p` with `--model`.
 
@@ -105,7 +105,7 @@ The PreCompact hook (`.agents/hooks/pre-compact.py`) writes state to `~/.agents/
 
 ### A handoff appears when a session starts
 
-`session-handoff.py` hands a fresh session the newest `/checkpoint` or `/compress-session` file written in the last 7 days, labelled as notes to verify. It counts as used once you type a prompt in that session, so it appears once. To skip it, set `ANTIGRAVITY_HANDOFF=off` (shell, or under `env` in settings); to change the window, `ANTIGRAVITY_HANDOFF_MAX_AGE_DAYS`.
+`session-handoff.py` hands a fresh session the newest `/checkpoint` or `/compress-session` file written in the last 7 days, labelled as notes to verify. It counts as used once a turn runs in that session, so it appears once. To skip it, set `ANTIGRAVITY_HANDOFF=off` in your shell environment; to change the window, set `ANTIGRAVITY_HANDOFF_MAX_AGE_DAYS`.
 
 ### `commit` fails with `quality_score.py` below threshold
 
@@ -127,34 +127,36 @@ The palette contract broke. Run `./scripts/check-palette-sync.sh` — it reports
 
 You ran `03_analyze.R` directly instead of `00_run_all.R`. Re-run `00_run_all.R` (e.g. via the `data-analysis` skill or your usual pipeline runner) — that entrypoint writes the session snapshot as its last step.
 
-## Permissions / bypass
+## Permissions & sandboxing
 
-### "Prompts fire despite `bypassPermissions`"
+### "Prompts still fire under Auto mode"
 
-Mid-session permission-mode toggles override file settings until session end. The 6-tier stack (VSCode user → VSCode workspace → CLI user `~/.agents/settings.json` → project `.agents/settings.json` → project-local `.agents/settings.local.json` → in-session runtime) is **last-wins**. Run `permission-check` — it diffs every layer and reports which wins. Then either exit and restart the session, or `/permission-mode bypassPermissions` to set it for the current session.
+Antigravity evaluates permissions in strict **`Deny > Ask > Allow`** order across workspace `PreToolUse` hooks (`.agents/hooks.json`), project-level grants (`~/.gemini/config/projects/<project-id>.json`), global grants (`~/.gemini/config/config.json`), and CLI settings (`~/.gemini/antigravity-cli/settings.json`). Run `/permission-check` to inspect which layer or sandbox boundary triggered the prompt (for example, a command requiring network or `.git/` write access outside the terminal sandbox, or an `ask` rule overriding a narrower `allow` rule).
 
 ### Keep restricted data off the model
 
-Every file the agent reads is sent to the model provider. [`confidential-data.md`](.agents/rules/confidential-data.md) says restricted microdata never leaves the machine, and **deny rules hold in every permission mode, including bypass**. If your project has restricted directories, add deny rules — in `.agents/settings.json` to protect every collaborator, or `.agents/settings.local.json` for your machine only — naming the paths your data-use agreement covers:
+Every file the agent reads is sent to the model provider. Out of the box, `.agents/hooks/secret-file-guard.py` blocks file tools from reading or editing `.env*`, `.pgpass`, and private keys. For research data, [`confidential-data.md`](.agents/rules/confidential-data.md) requires that restricted microdata never leaves the machine, and **Antigravity `deny` grants hold in every permission preset (including Auto and Turbo)**. Add project-level `deny` rules via `/permissions` in `agy` or **Settings > Projects > [Your Project] > Permission Grants** (stored in `~/.gemini/config/projects/<project-id>.json` or globally in `~/.gemini/config/config.json`) naming the paths your data-use agreement covers:
 
 ```json
 {
-  "permissions": {
+  "permissionGrants": {
     "deny": [
-      "view_file(**/restricted/**)",
-      "view_file(**/confidential/**)",
-      "replace_file_content(**/restricted/**)",
-      "replace_file_content(**/confidential/**)"
+      "read_file(**/restricted/**)",
+      "read_file(**/confidential/**)",
+      "write_file(**/restricted/**)",
+      "write_file(**/confidential/**)",
+      "edit_file(**/restricted/**)",
+      "edit_file(**/confidential/**)"
     ]
   }
 }
 ```
 
-`**/` matches at any depth under the project. Start from the patterns `confidential-data.md` loads on (`data/**`, `**/raw/**`, `**/*.dta`, `**/*.sav`, `**/restricted/**`, `**/confidential/**`) and keep the ones your data-use agreement covers — denying all of `data/**` also blocks public data you may want the agent to read. Pair deny rules with the rule's discipline (the agent writes code that runs *on* the data; it does not read the data) and with `/disclosure-check` before anything built on the data leaves the machine.
+*(In Antigravity's permission engine, denying `read_file` on a path automatically blocks `write_file` and `edit_file` on that path as well; listing all three makes the intent explicit.)* Start from the patterns `confidential-data.md` loads on (`data/**`, `**/raw/**`, `**/*.dta`, `**/*.sav`, `**/restricted/**`, `**/confidential/**`) and keep the ones your data-use agreement covers — denying all of `data/**` also blocks public data you may want the agent to read. Pair deny rules with the rule's discipline (the agent writes code that runs *on* the data; it does not read the data) and with `/disclosure-check` before anything built on the data leaves the machine.
 
-### `permission-check` asks before reading `~/.agents/`
+### `permission-check` asks before reading `~/.gemini/`
 
-That's intentional. Host-global config can contain unrelated paths and secrets. Phase A (repo-local) is automatic; Phase B (host-global, with key redaction) requires explicit confirmation. See [SECURITY.md](.github/SECURITY.md) for privacy boundaries.
+That's intentional. Host-global config (`~/.gemini/config/` and `~/.gemini/antigravity-cli/settings.json`) can contain unrelated workspace paths and settings. Phase A (repo-local `.agents/hooks.json` and `.vscode/settings.json`) is automatic; Phase B (host-global, with key redaction) requires explicit confirmation. See [SECURITY.md](.github/SECURITY.md) for privacy boundaries.
 
 ### Bypass mode still prompts on edits to `.agents/`, `.git/`, `.vscode/`
 

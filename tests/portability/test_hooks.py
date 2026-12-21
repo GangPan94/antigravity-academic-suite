@@ -82,18 +82,14 @@ def fire(hook, event, env, pyflags=(), cwd=None):
 def decision(out):
     try:
         d = json.loads(out)
-        if "decision" in d:
-            return d["decision"]
-        return d["hookSpecificOutput"]["permissionDecision"]
+        return d["decision"]
     except (ValueError, KeyError, TypeError):
         return "silent" if not out.strip() else "unparseable"
 
 
 def extract_ctx(out):
     d = json.loads(out)
-    if "injectSteps" in d:
-        return d["injectSteps"][0]["ephemeralMessage"]
-    return d["hookSpecificOutput"]["additionalContext"]
+    return d["injectSteps"][0]["systemMessage"]["systemMessage"]
 
 
 def sim_fire(hook, event, env, codepage="utf-8"):
@@ -147,7 +143,7 @@ class ExeProgramNames(_Tmp):
     `C:\\...\\gh.exe` run gh in Git Bash, and passed the guard."""
 
     def ig(self, command):
-        ev = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": self.tmp}
+        ev = {"toolCall": {"name": "run_command", "args": {"CommandLine": command}}, "cwd": self.tmp}
         return decision(fire("issue-guard.py", ev, clean_env(self.home))[0])
 
     # Piped straight to the hook, so these check its reading of the program word.
@@ -192,7 +188,7 @@ class CarriageReturnInsideWords(_Tmp):
     `gh issue create`; the guard read two words."""
 
     def test_issue_guard_joins_the_word(self):
-        ev = {"tool_name": "Bash", "tool_input": {"command": "gh issue cr\reate -t x -b y"}}
+        ev = {"toolCall": {"name": "run_command", "args": {"CommandLine": "gh issue cr\reate -t x -b y"}}}
         self.assertEqual(decision(fire("issue-guard.py", ev, clean_env(self.home))[0]), "deny")
 
 
@@ -219,7 +215,7 @@ class GuardStdinCodePage(_Tmp):
 
     def test_accented_dirty_repo_merge_is_denied_on_cp1252(self):
         repo = self.tracked_repo("Pé proj")
-        ev = {"tool_name": "Bash", "tool_input": {"command": "git merge feature"}, "cwd": repo}
+        ev = {"toolCall": {"name": "run_command", "args": {"CommandLine": "git merge feature"}}, "cwd": repo}
         env = clean_env(self.home, PYTHONUTF8="0", PYTHONIOENCODING="cp1252:surrogateescape")
         self.assertEqual(decision(fire("dirty-tree-guard.py", ev, env)[0]), "deny")
 
@@ -231,7 +227,7 @@ class GuardStdinCodePage(_Tmp):
         a clean-tree fixture could not tell apart from a correct reading (Codex CLI
         review of PR #188)."""
         repo = self.tracked_repo("dirty")
-        ev = {"tool_name": "Bash", "tool_input": {"command": "git merge feature"}, "cwd": repo}
+        ev = {"toolCall": {"name": "run_command", "args": {"CommandLine": "git merge feature"}}, "cwd": repo}
         out = fire("dirty-tree-guard.py", ev, clean_env(self.home),
                    ("-X", "warn_default_encoding", "-W", "error::EncodingWarning"))[0]
         self.assertEqual(decision(out), "deny", out)
@@ -242,16 +238,16 @@ class GuardStdinCodePage(_Tmp):
         Decoded with the locale, the status raised and read as unanswered."""
         repo = self.tracked_repo("tracked", "Á.txt")
         env = clean_env(self.home, LC_ALL="C", PYTHONUTF8="0")
-        ev = {"tool_name": "Bash", "tool_input": {"command": "git merge feature"}, "cwd": repo}
+        ev = {"toolCall": {"name": "run_command", "args": {"CommandLine": "git merge feature"}}, "cwd": repo}
         self.assertEqual(decision(fire("dirty-tree-guard.py", ev, env)[0]), "deny")
 
     def test_cjk_command_still_parses_for_both_guards(self):
         repo = self.tracked_repo("cjk")
         env = clean_env(self.home, PYTHONUTF8="0", PYTHONIOENCODING="cp936:surrogateescape")
-        ev = {"tool_name": "Bash", "tool_input": {"command": 'echo "王" && git merge main'},
+        ev = {"toolCall": {"name": "run_command", "args": {"CommandLine": 'echo "王" && git merge main'}},
               "cwd": repo}
         self.assertEqual(decision(fire("dirty-tree-guard.py", ev, env)[0]), "deny")
-        ev = {"tool_name": "Bash", "tool_input": {"command": 'gh issue create -t "王" -b x'}}
+        ev = {"toolCall": {"name": "run_command", "args": {"CommandLine": 'gh issue create -t "王" -b x'}}}
         self.assertEqual(decision(fire("issue-guard.py", ev, env)[0]), "deny")
 
 
@@ -295,9 +291,11 @@ class ClaimReconcileWindowsPaths(_Proj):
     which never matched the passport's `scripts/analysis.R`."""
 
     def edit(self, file_path):
-        ev = {"tool_name": "Edit", "tool_input": {"file_path": file_path}}
-        return sim_fire("claim-reconcile.py", ev,
-                        {"HOME": self.home, "CLAUDE_PROJECT_DIR": _winsim.to_win(self.proj)})
+        ev = {"hookEventName": "PostToolUse", "toolCall": {"name": "edit_file", "args": {"Path": file_path}}}
+        env = {"HOME": self.home, "ANTIGRAVITY_PROJECT_DIR": _winsim.to_win(self.proj)}
+        post_out = sim_fire("claim-reconcile.py", ev, env)
+        self.assertEqual(post_out, "")
+        return sim_fire("claim-reconcile.py", {"hookEventName": "PreInvocation"}, env)
 
     def test_backslash_script_and_output_are_stale(self):
         for rel in ("scripts/analysis.R", "output/main.rds"):
@@ -324,9 +322,11 @@ class ClaimReconcileCaseVariants(_Proj):
     but the relative path, the provenance test and the display test were exact."""
 
     def edit(self, file_path):
-        ev = {"tool_name": "Edit", "tool_input": {"file_path": file_path}}
-        return fire("claim-reconcile.py", ev,
-                    clean_env(self.home, CLAUDE_PROJECT_DIR=self.proj))[0]
+        ev = {"hookEventName": "PostToolUse", "toolCall": {"name": "edit_file", "args": {"Path": file_path}}}
+        env = clean_env(self.home, ANTIGRAVITY_PROJECT_DIR=self.proj)
+        post_out = fire("claim-reconcile.py", ev, env)[0]
+        self.assertEqual(post_out, "")
+        return fire("claim-reconcile.py", {"hookEventName": "PreInvocation"}, env)[0]
 
     def test_case_varied_display_nudges(self):
         for rel in ("slides/Lecture1.tex", "Slides/lecture1.tex", "Paper.tex"):
@@ -357,11 +357,13 @@ class ClaimReconcileStdin(_Proj):
     PROJ = "Pé proj"
 
     def test_accented_project_display_edit_nudges(self):
-        ev = {"tool_name": "Edit",
-              "tool_input": {"file_path": os.path.join(self.proj, "paper", "main.tex")}}
-        env = clean_env(self.home, CLAUDE_PROJECT_DIR=self.proj,
+        ev = {"hookEventName": "PostToolUse",
+              "toolCall": {"name": "edit_file",
+                           "args": {"Path": os.path.join(self.proj, "paper", "main.tex")}}}
+        env = clean_env(self.home, ANTIGRAVITY_PROJECT_DIR=self.proj,
                         PYTHONUTF8="0", PYTHONIOENCODING="cp1252:surrogateescape")
-        out = fire("claim-reconcile.py", ev, env)[0]
+        self.assertEqual(fire("claim-reconcile.py", ev, env)[0], "")
+        out = fire("claim-reconcile.py", {"hookEventName": "PreInvocation"}, env)[0]
         self.assertIn("paper/main.tex changed", out)
 
 
@@ -381,7 +383,7 @@ class CompactionUtf8(_Tmp):
                    "- [x] done\n- [ ] Re-run stage 2 → 3 with clustered SEs\n")
         self.write("proj/quality_reports/session_logs/2026-09-27_log.md",
                    "# Log\n→ Chose the clustered errors for table 3 ═ final\n")
-        env = clean_env(self.home, CLAUDE_PROJECT_DIR=proj)
+        env = clean_env(self.home, ANTIGRAVITY_PROJECT_DIR=proj)
         pre_out = fire("pre-compact.py", {"trigger": "manual", "custom_instructions": "keep “this”"},
                        env, self.STRICT)[0]
         # stdout becomes instructions for the compaction summary (Claude Code docs,
@@ -407,10 +409,10 @@ class CompactionUtf8(_Tmp):
         proj = self.path("proj")
         self.write("proj/quality_reports/plans/2026-09-27_x.md",
                    "# Plan\n**Status:** APPROVED\n- [ ] Re-run table 3\n")
-        env = clean_env(self.home, CLAUDE_PROJECT_DIR=proj, PYTHONUTF8="0",
+        env = clean_env(self.home, ANTIGRAVITY_PROJECT_DIR=proj, PYTHONUTF8="0",
                         PYTHONIOENCODING="cp936:surrogateescape")
         out = fire("post-compact-restore.py",
-                   {"source": "compact", "transcript_path": "C:\\Users\\王\\.claude\\t.jsonl"}, env)[0]
+                   {"source": "compact", "transcriptPath": "C:\\Users\\王\\.gemini\\antigravity\\t.jsonl"}, env)[0]
         self.assertIn("Re-run table 3", out)
 
 
@@ -428,7 +430,7 @@ class CompactionDecisions(_Tmp):
 
     def decisions(self, proj):
         out = fire("pre-compact.py", {"trigger": "manual"},
-                   clean_env(self.home, CLAUDE_PROJECT_DIR=proj))[0]
+                   clean_env(self.home, ANTIGRAVITY_PROJECT_DIR=proj))[0]
         h = hashlib.md5(proj.encode()).hexdigest()[:8]
         with open(os.path.join(self.home, ".gemini", "antigravity", "sessions", h, "pre-compact-state.json"),
                   encoding="utf-8") as f:
@@ -489,21 +491,21 @@ class SessionHandoffStdin(_Tmp):
 
     @_winsim.needs_encoding_warning
     def test_state_io_is_utf8(self):
-        env = clean_env(self.home, CLAUDE_PROJECT_DIR=self.checkpoint())
-        start = {"hook_event_name": "SessionStart", "source": "startup", "session_id": "s1"}
+        env = clean_env(self.home, ANTIGRAVITY_PROJECT_DIR=self.checkpoint())
+        start = {"hookEventName": "SessionStart", "conversationId": "s1"}
         out = fire("session-handoff.py", start, env,
                    ("-X", "warn_default_encoding", "-W", "error::EncodingWarning"))[0]
         self.assertIn("finish table 3", out)
 
     def test_cjk_prompt_marks_delivered(self):
         proj = self.checkpoint()
-        env = clean_env(self.home, CLAUDE_PROJECT_DIR=proj,
+        env = clean_env(self.home, ANTIGRAVITY_PROJECT_DIR=proj,
                         PYTHONUTF8="0", PYTHONIOENCODING="cp936:surrogateescape")
-        start = {"hook_event_name": "SessionStart", "source": "startup", "session_id": "s1"}
+        start = {"hookEventName": "SessionStart", "conversationId": "s1"}
         self.assertIn("finish table 3", fire("session-handoff.py", start, env)[0])
-        fire("session-handoff.py", {"hook_event_name": "UserPromptSubmit",
-                                    "prompt": '改 王"表3"', "session_id": "s1"}, env)
-        start["session_id"] = "s2"
+        fire("session-handoff.py", {"hookEventName": "PreInvocation", "invocationNum": 0,
+                                    "lastUserInput": '改 王"表3"', "conversationId": "s1"}, env)
+        start["conversationId"] = "s2"
         self.assertEqual(fire("session-handoff.py", start, env)[0], "")
 
 
@@ -524,19 +526,19 @@ class OpenIssuesGhOutput(_Tmp):
     @_winsim.needs_encoding_warning
     def test_curly_quote_title_is_listed(self):
         fake = self.fake_gh("Table 3 “SEs” disagree")
-        env = clean_env(self.home, CLAUDE_ISSUES_AT_START="1",
+        env = clean_env(self.home, ANTIGRAVITY_ISSUES_AT_START="1",
                         PATH=fake + os.pathsep + os.environ.get("PATH", ""))
-        out = fire("open-issues.py", {"source": "startup"}, env,
+        out = fire("open-issues.py", {"hookEventName": "SessionStart"}, env,
                    ("-X", "warn_default_encoding", "-W", "error::EncodingWarning"), cwd=self.tmp)[0]
         self.assertIn("#7 Table 3 “SEs” disagree", extract_ctx(out))
 
     def test_cjk_profile_event_still_lists(self):
         fake = self.fake_gh("Table 3 disagrees")
-        env = clean_env(self.home, CLAUDE_ISSUES_AT_START="1", PYTHONUTF8="0",
+        env = clean_env(self.home, ANTIGRAVITY_ISSUES_AT_START="1", PYTHONUTF8="0",
                         PYTHONIOENCODING="cp936:surrogateescape",
                         PATH=fake + os.pathsep + os.environ.get("PATH", ""))
-        out = fire("open-issues.py", {"source": "startup",
-                                      "transcript_path": "C:\\Users\\王\\.claude\\t.jsonl"},
+        out = fire("open-issues.py", {"hookEventName": "SessionStart",
+                                      "transcriptPath": "C:\\Users\\王\\.gemini\\antigravity\\t.jsonl"},
                    env, cwd=self.tmp)[0]
         self.assertIn("#7 Table 3 disagrees", out)
 
@@ -561,7 +563,7 @@ class LogReminderNames(_Tmp):
         self.write("repo/notes with space.md", "x\n")
 
     def run_hook(self, pyflags=(), event=None, **extra):
-        env = clean_env(self.home, CLAUDE_PROJECT_DIR=self.repo, **extra)
+        env = clean_env(self.home, ANTIGRAVITY_PROJECT_DIR=self.repo, **extra)
         fire("log-reminder.py", event or {}, env, pyflags)
         logs = os.path.join(self.repo, "quality_reports", "session_logs")
         files = [f for f in os.listdir(logs) if f.endswith("_auto.md")] if os.path.isdir(logs) else []
@@ -587,11 +589,11 @@ class LogReminderNames(_Tmp):
 
     def test_stop_hook_active_is_read_on_a_cjk_profile(self):
         """nonguard-hooks-stdin-silent (log-reminder): the loop guard. On a CJK code page
-        the event did not parse, `stop_hook_active` read as absent, and the hook ran."""
-        log = self.run_hook(event={"stop_hook_active": True,
-                                   "transcript_path": "C:\\Users\\王\\.claude\\t.jsonl"},
+        the event did not parse, `continuationActive` read as absent, and the hook ran."""
+        log = self.run_hook(event={"continuationActive": True,
+                                   "transcriptPath": "C:\\Users\\王\\.gemini\\antigravity\\t.jsonl"},
                             PYTHONUTF8="0", PYTHONIOENCODING="cp936:surrogateescape")
-        self.assertIsNone(log, "the Stop hook ran although stop_hook_active was set")
+        self.assertIsNone(log, "the Stop hook ran although continuationActive was set")
 
 
 # ── notify.sh ──────────────────────────────────────────────────────────────
