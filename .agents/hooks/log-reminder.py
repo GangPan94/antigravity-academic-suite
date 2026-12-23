@@ -6,6 +6,12 @@ On each Stop, when the working tree has changed since the last auto-entry,
 appends a structured entry to today's session log
 (quality_reports/session_logs/YYYY-MM-DD_auto.md, created if absent).
 
+Optional opt-in blocking gates (both guarded by `continuationActive`):
+  - `ANTIGRAVITY_COMPILE_GATE=block`: refuse stop when Slides/*.tex or Quarto/*.qmd
+    is newer than its compiled artifact.
+  - `ANTIGRAVITY_STOP_CHECK=<cmd>`: run a fast binary check command (30s timeout,
+    fail-open on timeout) and refuse stop when it exits non-zero.
+
 Protocol (Antigravity Stop):
   exit 0 + JSON {"decision": "continue", "reason": "..."} to keep working, or exit 0 / {} to stop.
 """
@@ -97,6 +103,34 @@ def uncompiled(project_dir: str) -> list[str]:
     return flagged
 
 
+def run_stop_check(project_dir: str, cmd: str) -> str | None:
+    """Run opt-in ANTIGRAVITY_STOP_CHECK; return a concise failure reason or None."""
+    try:
+        r = subprocess.run(
+            cmd,
+            shell=True,
+            cwd=project_dir,
+            capture_output=True,
+            timeout=30,
+        )
+    except subprocess.TimeoutExpired:
+        sys.stderr.write("[session-log] ANTIGRAVITY_STOP_CHECK timed out after 30s; allowing stop\n")
+        return None
+    except OSError as exc:
+        sys.stderr.write(f"[session-log] ANTIGRAVITY_STOP_CHECK failed to start: {exc}\n")
+        return None
+    if r.returncode == 0:
+        return None
+    out = (r.stderr + b"\n" + r.stdout).decode("utf-8", "replace").strip()
+    if len(out) > 400:
+        out = out[-400:]
+    detail = f": {out}" if out else ""
+    return (
+        f"ANTIGRAVITY_STOP_CHECK failed (exit {r.returncode}){detail}. "
+        "Fix the check or unset ANTIGRAVITY_STOP_CHECK to disable this gate."
+    )
+
+
 def main() -> int:
     try:
         hook_input = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
@@ -169,11 +203,22 @@ def main() -> int:
 
     sys.stderr.write(f"[session-log] appended {len(changed)} change(s) to {log_file.name}\n")
 
+    reasons: list[str] = []
     compile_gate = os.environ.get("ANTIGRAVITY_COMPILE_GATE", "")
     if flagged and compile_gate == "block":
-        reason = ("Uncompiled artifacts before stop: " + "; ".join(flagged) +
-                  ". Run /compile-latex or /deploy, or set ANTIGRAVITY_COMPILE_GATE= to disable this gate.")
-        json.dump({"decision": "continue", "reason": reason}, sys.stdout)
+        reasons.append(
+            "Uncompiled artifacts before stop: " + "; ".join(flagged) +
+            ". Run /compile-latex or /deploy, or set ANTIGRAVITY_COMPILE_GATE= to disable this gate."
+        )
+
+    stop_check = os.environ.get("ANTIGRAVITY_STOP_CHECK", "").strip()
+    if stop_check:
+        check_reason = run_stop_check(project_dir, stop_check)
+        if check_reason:
+            reasons.append(check_reason)
+
+    if reasons:
+        json.dump({"decision": "continue", "reason": " | ".join(reasons)}, sys.stdout)
 
     return 0
 

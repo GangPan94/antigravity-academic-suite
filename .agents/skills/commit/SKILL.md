@@ -102,6 +102,8 @@ EOF
 Without `--pr`, and without the user asking for a pull request, skip this step: the commit stays
 local and the report says so.
 
+**Fresh-context diff review (before opening the PR):** Spawn a read-only subagent (`invoke_subagent`, e.g., `research`) with a fresh context to review `git diff main...HEAD` against four checks: scope discipline (no unrequested edits), accidental drift or broken references, missing tests/gates for changed behavior, and (for public forks/mirrors) private-repo leakage. Address any real issues before opening the PR; summarize the review result in the PR body or Step 6 report.
+
 **Fork safety check (#175/#176):** Before running `gh pr create`, check `git remote get-url origin`.
 If `origin` is a fork (not `github.com/GangPan94/antigravity-academic-suite`), pass `--repo <HOST>/<OWNER>/<NAME>`,
 read from that URL, explicitly to `gh pr create` (with the host: an `OWNER/NAME` pin still lets

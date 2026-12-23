@@ -1,0 +1,12 @@
+# Control-plane and root-of-trust paths require explicit owner review.
+# Enable "Require review from Code Owners" in GitHub branch protection
+# settings on `main` to enforce these rules server-side.
+# Forkers should replace @GangPan94 with their own GitHub handle or team.
+
+/.agents/hooks.json @GangPan94
+/.agents/hooks/ @GangPan94
+/.githooks/ @GangPan94
+/.github/workflows/ @GangPan94
+/scripts/backtest.sh @GangPan94
+/GEMINI.md @GangPan94
+/AGENTS.md @GangPan94

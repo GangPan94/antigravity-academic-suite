@@ -16,6 +16,16 @@ These are not exotic failures. They are the same four, over and over.
 
 ---
 
+## Define the binary check first
+
+For any non-trivial script or analysis change, decide the **fast binary pass/fail check** *before* editing code — not after:
+
+- Name or write the concrete command up front (a unit test, a golden-value assertion, a syntax check such as `python3 -m py_compile` / `bash -n`, or a smoke run on a small fixture).
+- Iterate against that check until it exits 0; do not treat prompt instructions ("be careful") or self-review as a substitute for running it.
+- Keep it fast and local. To run a fast check automatically before the agent finishes a turn, set the opt-in `ANTIGRAVITY_STOP_CHECK` environment variable to that command (read by `.agents/hooks/log-reminder.py`, guarded by `continuationActive`). Leave heavy full-matrix runs in `.githooks/pre-commit`, CI, or manual verification.
+
+---
+
 ## 1. Never run a repo-wide transformation without a dry run
 
 A regex that looks right on the example you tested it against will do something else on file 40.

@@ -1,9 +1,9 @@
 name: gates
 
-# Runs the deterministic, toolchain-free gates on every PR and push to a
-# feature branch — the same surface-sync + skill-integrity + model-version
-# checks the local pre-commit hook runs. Quality scoring (which needs
-# Quarto / R) stays local; CI guards the cheap, high-signal invariants.
+# Runs the full deterministic, toolchain-free gate suite on every PR and push
+# to a feature branch — the same backtest (all 11 gates + findings validator)
+# and palette-sync checks used locally. Quality scoring (which needs Quarto / R)
+# stays local.
 
 on:
   pull_request:
@@ -15,18 +15,15 @@ permissions:
   contents: read
 
 jobs:
-  surface-sync:
-    name: surface-sync + skill-integrity + model-versions
+  backtest:
+    name: backtest (11 gates) + palette-sync
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Run gate suite
-        run: |
-          ./scripts/check-surface-sync.sh
-          python3 scripts/check-links.py
-          python3 scripts/check-staleness.py
-          python3 scripts/check-repo-hygiene.py
-          ./scripts/check-palette-sync.sh
+      - name: Run full backtest suite
+        run: ./scripts/backtest.sh
+      - name: Run palette sync check
+        run: ./scripts/check-palette-sync.sh

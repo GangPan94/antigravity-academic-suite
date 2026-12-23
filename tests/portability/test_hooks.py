@@ -45,6 +45,7 @@ _SCRUB = ("ALLOW_ROOT_OF_TRUST_WRITE", "ALLOW_DIRTY_MERGE",
           "CLAUDE_CODE_ENTRYPOINT",
           "ANTIGRAVITY_ISSUES_AT_START", "CLAUDE_ISSUES_AT_START",
           "ANTIGRAVITY_COMPILE_GATE", "CLAUDE_COMPILE_GATE",
+          "ANTIGRAVITY_STOP_CHECK",
           "ANTIGRAVITY_PRECOMPACT_BLOCK_ON_DRAFT", "CLAUDE_PRECOMPACT_BLOCK_ON_DRAFT",
           "ANTIGRAVITY_CONTEXT_WINDOW_TOKENS", "CLAUDE_CONTEXT_WINDOW_TOKENS",
           "ANTIGRAVITY_CONTEXT_MAX_TOOL_CALLS", "CLAUDE_CONTEXT_MAX_TOOL_CALLS",
@@ -594,6 +595,24 @@ class LogReminderNames(_Tmp):
                                    "transcriptPath": "C:\\Users\\王\\.gemini\\antigravity\\t.jsonl"},
                             PYTHONUTF8="0", PYTHONIOENCODING="cp936:surrogateescape")
         self.assertIsNone(log, "the Stop hook ran although continuationActive was set")
+
+    def test_stop_check_blocks_on_failure_and_allows_on_pass(self):
+        fail_cmd = f"{shlex.quote(sys.executable)} -c \"import sys; sys.stderr.write('boom'); sys.exit(1)\""
+        env = clean_env(self.home, ANTIGRAVITY_PROJECT_DIR=self.repo, ANTIGRAVITY_STOP_CHECK=fail_cmd)
+        out, _ = fire("log-reminder.py", {}, env)
+        d = json.loads(out)
+        self.assertEqual(d["decision"], "continue")
+        self.assertIn("ANTIGRAVITY_STOP_CHECK failed (exit 1)", d["reason"])
+        self.assertIn("boom", d["reason"])
+
+        cont_out, _ = fire("log-reminder.py", {"continuationActive": True}, env)
+        self.assertEqual(cont_out.strip(), "")
+
+        ok_cmd = f"{shlex.quote(sys.executable)} -c \"import sys; sys.exit(0)\""
+        ok_env = clean_env(self.home, ANTIGRAVITY_PROJECT_DIR=self.repo, ANTIGRAVITY_STOP_CHECK=ok_cmd)
+        self.write("repo/trigger.txt", "changed\n")
+        ok_out, _ = fire("log-reminder.py", {}, ok_env)
+        self.assertEqual(ok_out.strip(), "")
 
 
 # ── notify.sh ──────────────────────────────────────────────────────────────
