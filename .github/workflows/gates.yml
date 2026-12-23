@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   backtest:
-    name: backtest (11 gates) + palette-sync
+    name: backtest
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

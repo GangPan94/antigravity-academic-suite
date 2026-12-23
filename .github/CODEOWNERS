@@ -6,6 +6,7 @@
 /.agents/hooks.json @GangPan94
 /.agents/hooks/ @GangPan94
 /.githooks/ @GangPan94
+/.github/CODEOWNERS @GangPan94
 /.github/workflows/ @GangPan94
 /scripts/backtest.sh @GangPan94
 /GEMINI.md @GangPan94
